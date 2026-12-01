@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { ChevronDown, ChevronLeft, ChevronRight, Crown, Medal, Play, RefreshCw, X } from "lucide-vue-next";
+import { ChevronDown, ChevronLeft, ChevronRight, Crown, Lock, Medal, Play, RefreshCw, X } from "lucide-vue-next";
 import {
   fetchLevelBoard,
+  fetchMe,
   fetchOverallBoard,
   type LevelEntry,
   type OverallEntry
 } from "../game/api";
-import { MAX_LEVEL, levelProfileForLevel } from "../game/levels";
+import { MAX_LEVEL, isLevelUnlocked, levelProfileForLevel } from "../game/levels";
+import { completedLevels } from "../game/storage";
 import { formatElapsed } from "../game/format";
 import ShapeIcon from "../components/ShapeIcon.vue";
 
@@ -26,6 +28,8 @@ const emit = defineEmits<{
 
 const scope = ref<LeaderboardScope>(props.initialScope);
 const level = ref(Math.min(MAX_LEVEL, Math.max(1, props.initialLevel)));
+const doneLevels = ref(completedLevels());
+const canPlay = computed(() => isLevelUnlocked(level.value, doneLevels.value));
 const loading = ref(true);
 const loadError = ref(false);
 const overall = ref<OverallEntry[]>([]);
@@ -107,7 +111,10 @@ watch([scope, level], () => {
   emit("state-change", scope.value, level.value);
   void load();
 });
-onMounted(() => void load());
+onMounted(() => {
+  void load();
+  void fetchMe().then(() => { doneLevels.value = completedLevels(); });
+});
 </script>
 
 <template>
@@ -118,9 +125,9 @@ onMounted(() => void load());
         <p>同一屋檐下的专注力较量</p>
       </div>
       <div class="board-controls">
-        <div class="scope-tabs" role="tablist">
-          <button type="button" :class="{ active: scope === 'overall' }" @click="scope = 'overall'">总榜</button>
-          <button type="button" :class="{ active: scope === 'level' }" @click="scope = 'level'">单关榜</button>
+        <div class="scope-tabs" role="group" aria-label="排行范围">
+          <button type="button" :class="{ active: scope === 'overall' }" :aria-pressed="scope === 'overall'" @click="scope = 'overall'">总榜</button>
+          <button type="button" :class="{ active: scope === 'level' }" :aria-pressed="scope === 'level'" @click="scope = 'level'">单关榜</button>
         </div>
         <button class="icon-btn" type="button" :disabled="loading" aria-label="刷新" title="刷新" @click="load">
           <RefreshCw :size="17" />
@@ -160,8 +167,9 @@ onMounted(() => void load());
       >
         <ChevronRight :size="20" />
       </button>
-      <button type="button" class="btn primary level-play" @click="emit('play', level)">
-        <Play :size="15" fill="currentColor" />去挑战
+      <button type="button" class="btn primary level-play" :disabled="!canPlay" @click="emit('play', level)">
+        <template v-if="canPlay"><Play :size="15" fill="currentColor" />去挑战</template>
+        <template v-else><Lock :size="15" />先通关第 {{ level - 1 }} 关</template>
       </button>
     </section>
 
@@ -247,14 +255,14 @@ onMounted(() => void load());
       </section>
     </template>
 
-    <div
+    <dialog v-dialog-focus
       v-if="levelPickerOpen"
       class="dialog-backdrop level-picker-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="选择关卡"
       @click.self="levelPickerOpen = false"
-      @keydown.esc="levelPickerOpen = false"
+      @cancel.prevent="levelPickerOpen = false"
     >
       <section class="level-picker-dialog">
         <header class="level-picker-head">
@@ -301,6 +309,6 @@ onMounted(() => void load());
           </button>
         </div>
       </section>
-    </div>
+    </dialog>
   </main>
 </template>

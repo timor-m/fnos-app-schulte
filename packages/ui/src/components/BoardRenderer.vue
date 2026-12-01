@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { CellSpec, LevelSpec } from "../game/levels";
+import { vectorFontSize, type CellSpec, type LevelSpec } from "../game/levels";
 
 const props = withDefaults(
   defineProps<{
@@ -67,6 +67,15 @@ function selectOnce(cell: CellSpec, point: { x: number; y: number }) {
   emit("select", cell, point);
 }
 
+function activateCell(event: MouseEvent | KeyboardEvent, cell: CellSpec) {
+  if (!props.active || props.paused || props.preview) return;
+  // 指针在按下时已处理。键盘及辅助设备的激活以方块中心为反馈位置。
+  if (event instanceof MouseEvent && event.detail !== 0) return;
+  if (event instanceof KeyboardEvent && event.repeat) return;
+  const rect = (event.currentTarget as Element).getBoundingClientRect();
+  emit("select", cell, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+}
+
 function selectGrid(event: PointerEvent | TouchEvent) {
   if (!props.active || props.paused || props.preview) return;
   if (event.cancelable) event.preventDefault();
@@ -124,6 +133,7 @@ function selectVector(event: PointerEvent | TouchEvent) {
       :class="{ wrong: wrongId === cell.id, distractor: cell.kind === 'distractor' }"
       :disabled="!active || paused || preview"
       :aria-label="cell.kind === 'target' ? `数字 ${cell.label}` : `干扰项 ${cell.label}`"
+      @click="activateCell($event, cell)"
     >
       <span class="cell-visual" :style="gridCellStyle(cell)">{{ cell.label }}</span>
     </button>
@@ -139,7 +149,7 @@ function selectVector(event: PointerEvent | TouchEvent) {
       class="vector-svg"
       viewBox="0 0 1000 1000"
       role="group"
-      :aria-label="`${spec.shape} 棋盘`"
+      aria-label="数字棋盘"
       @pointerdown="selectVector"
       @touchstart="selectVector"
     >
@@ -180,8 +190,12 @@ function selectVector(event: PointerEvent | TouchEvent) {
         class="vector-cell"
         :class="{ wrong: wrongId === cell.id, distractor: cell.kind === 'distractor' }"
         role="button"
+        :tabindex="active && !paused && !preview ? 0 : -1"
         :aria-label="cell.kind === 'target' ? `数字 ${cell.label}` : `干扰项 ${cell.label}`"
         :aria-disabled="!active || paused || preview"
+        @keydown.enter.prevent="activateCell($event, cell)"
+        @keydown.space.prevent="activateCell($event, cell)"
+        @click="activateCell($event, cell)"
       >
         <polygon
           v-if="cell.nodeShape === 'hex'"
@@ -231,11 +245,11 @@ function selectVector(event: PointerEvent | TouchEvent) {
           :fill="cell.bg"
         />
         <text
-          class="vector-text"
+          class="vector-text mono"
           :x="cell.x"
           :y="cell.y"
           :fill="cell.color"
-          :font-size="cell.visualRadius * 1.02 * cell.fontScale"
+          :font-size="vectorFontSize(cell.visualRadius, cell.fontScale)"
           :transform="`rotate(${cell.rotation} ${cell.x} ${cell.y})`"
         >
           {{ cell.label }}

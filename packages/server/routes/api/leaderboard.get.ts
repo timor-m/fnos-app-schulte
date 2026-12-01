@@ -2,7 +2,7 @@ import { defineEventHandler, getQuery } from "h3";
 import { ok } from "../../utils/api-response";
 import { getIdentity } from "../../utils/identity";
 import { getDb } from "../../services/db";
-import { mergedLevelLeaderboard, mergedOverallLeaderboard } from "../../services/scores";
+import { mergedBestForLevel, mergedLevelLeaderboard, mergedOverallLeaderboard } from "../../services/scores";
 
 /**
  * 家庭排行榜：
@@ -17,18 +17,22 @@ export default defineEventHandler((event) => {
   if (query.level !== undefined) {
     const level = Number(query.level);
     const rows = mergedLevelLeaderboard(db, level);
-    return ok({ scope: "level", level, entries: withRank(rows, identity.uid) });
+    return ok({
+      scope: "level", level,
+      viewerUid: identity.uid,
+      personalBestMs: mergedBestForLevel(db, identity.uid, level).bestMs,
+      entries: withViewer(rows, identity.uid)
+    });
   }
 
   const rows = mergedOverallLeaderboard(db);
 
-  return ok({ scope: "overall", entries: withRank(rows, identity.uid) });
+  return ok({ scope: "overall", entries: withViewer(rows, identity.uid) });
 });
 
-function withRank(rows: Array<Record<string, unknown>>, currentUid: string) {
-  return rows.map((row, index) => ({
+function withViewer(rows: Array<Record<string, unknown>>, currentUid: string) {
+  return rows.map((row) => ({
     ...row,
-    rank: index + 1,
     isMe: row.uid === currentUid
   }));
 }

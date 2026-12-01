@@ -18,6 +18,7 @@ export {
   LAYOUT_UNLOCKS,
   isRuleset,
   isValidLevel,
+  isValidScoreTime,
   isLevelUnlocked,
   firstPlayableLevel,
   gridSizeForLevel,
@@ -79,7 +80,6 @@ const TEXT_COLORS = ["#226747", "#9b4f28", "#405f82", "#5d6d1f", "#80445a"];
 const CELL_BGS = ["#ffffff", "#eaf4ec", "#fdf0e2", "#eef3f9", "#f5f4e1"];
 const PLACES = ["start", "center", "end"] as const;
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-const VECTOR_FONT_RATIO = 1.02;
 
 function hashString(input: string): number {
   let hash = 2166136261;
@@ -166,10 +166,14 @@ function sampleCurve(total: number, createPoint: (ratio: number) => Point): Poin
     }
     samples.push({ ...point, travelled });
   }
+  let next = 1;
   return Array.from({ length: total }, (_, index) => {
     const target = travelled * index / Math.max(1, total - 1);
-    const point = samples.find((candidate) => candidate.travelled >= target) ?? samples[samples.length - 1];
-    return { x: point.x, y: point.y };
+    while (next < samples.length - 1 && samples[next].travelled < target) next += 1;
+    const a = samples[next - 1];
+    const b = samples[next];
+    const ratio = (target - a.travelled) / (b.travelled - a.travelled || 1);
+    return { x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio };
   });
 }
 
@@ -201,8 +205,8 @@ function hexGeometry(total: number): LayoutGeometry {
 
 function radialGeometry(total: number): LayoutGeometry {
   if (total === 1) return { points: [{ x: 500, y: 500 }], guides: [] };
-  const ringCount = total <= 12 ? 2 : total <= 25 ? 3 : total <= 40 ? 4 : 5;
-  const radii = Array.from({ length: ringCount }, (_, index) => 90 + (330 * index) / Math.max(1, ringCount - 1));
+  const ringCount = total <= 12 ? 2 : total <= 25 ? 3 : 4;
+  const radii = Array.from({ length: ringCount }, (_, index) => 100 + 330 * index / (ringCount - 1));
   const counts = distributeWeighted(total - 1, radii, 3);
   const points: LayoutPoint[] = [{ x: 500, y: 500 }];
   radii.forEach((radius, ring) => {
@@ -265,7 +269,7 @@ function triangleGeometry(total: number): LayoutGeometry {
   const points: LayoutPoint[] = [];
   for (let row = 0; row < rows && points.length < total; row += 1) {
     const count = row + 1;
-    const step = 780 / rows;
+    const step = 860 / rows;
     for (let column = 0; column < count && points.length < total; column += 1) {
       points.push({
         x: 500 + (column - (count - 1) / 2) * step,
@@ -287,7 +291,7 @@ function waveGeometry(total: number): LayoutGeometry {
   const guides: LayoutGuide[] = [];
   counts.forEach((count, row) => {
     const createPoint = (ratio: number) => {
-      const baseY = rows === 1 ? 500 : 135 + (730 * row) / (rows - 1);
+      const baseY = 135 + (730 * row) / (rows - 1);
       return { x: 85 + ratio * 830, y: baseY + Math.sin(ratio * Math.PI * 2 + row * 0.8) * 46 };
     };
     points.push(...Array.from({ length: count }, (_, index) => ({
@@ -305,18 +309,18 @@ function fanGeometry(total: number): LayoutGeometry {
   const counts = distributeWeighted(total, radii, 2);
   const points: LayoutPoint[] = [];
   const guides: LayoutGuide[] = [];
+  const halfAngle = 0.57;
   for (let row = 0; row < rows; row += 1) {
     const count = counts[row];
     const radius = radii[row];
     for (let index = 0; index < count; index += 1) {
-      const angle = count === 1 ? 0 : -0.55 + (1.1 * index) / (count - 1);
+      const angle = count === 1 ? 0 : halfAngle * (2 * index / (count - 1) - 1);
       points.push({ x: 500 + Math.sin(angle) * radius, y: 925 - Math.cos(angle) * radius });
     }
-    const startX = 500 + Math.sin(-0.55) * radius;
-    const startY = 925 - Math.cos(-0.55) * radius;
-    const endX = 500 + Math.sin(0.55) * radius;
-    const endY = 925 - Math.cos(0.55) * radius;
-    guides.push({ kind: "path", d: `M ${startX.toFixed(2)} ${startY.toFixed(2)} A ${radius} ${radius} 0 0 1 ${endX.toFixed(2)} ${endY.toFixed(2)}` });
+    const startX = 500 - Math.sin(halfAngle) * radius;
+    const startY = 925 - Math.cos(halfAngle) * radius;
+    const endX = 500 + Math.sin(halfAngle) * radius;
+    guides.push({ kind: "path", d: `M ${startX.toFixed(2)} ${startY.toFixed(2)} A ${radius} ${radius} 0 0 1 ${endX.toFixed(2)} ${startY.toFixed(2)}` });
   }
   guides.push({ kind: "path", d: "M 500 925 L 71 662 M 500 925 L 929 662" });
   return { points, guides };
@@ -324,15 +328,15 @@ function fanGeometry(total: number): LayoutGeometry {
 
 function orbitGeometry(total: number): LayoutGeometry {
   const lanes = total <= 16 ? 2 : total <= 30 ? 3 : 4;
-  const rxValues = Array.from({ length: lanes }, (_, index) => 165 + (245 * index) / Math.max(1, lanes - 1));
-  const ryValues = Array.from({ length: lanes }, (_, index) => 105 + (220 * index) / Math.max(1, lanes - 1));
+  const rxValues = Array.from({ length: lanes }, (_, index) => 120 + 315 * index / (lanes - 1));
+  const ryValues = Array.from({ length: lanes }, (_, index) => 85 + 285 * index / (lanes - 1));
   const counts = distributeWeighted(total, rxValues.map((rx, index) => rx + ryValues[index]), 3);
   const rotation = 12 * Math.PI / 180;
   const points: LayoutPoint[] = [];
   const guides: LayoutGuide[] = [];
   counts.forEach((count, lane) => {
-    const cx = 500 + lane * 5;
-    const cy = 500 - lane * 4;
+    const cx = 500;
+    const cy = 500;
     const rx = rxValues[lane];
     const ry = ryValues[lane];
     for (let index = 0; index < count; index += 1) {
@@ -359,7 +363,7 @@ function diamondGeometry(total: number): LayoutGeometry {
   candidates.sort((left, right) => left.distance - right.distance || left.y - right.y || left.x - right.x);
   const selected = candidates.slice(0, total);
   const extent = Math.max(...selected.flatMap((point) => [Math.abs(point.x), Math.abs(point.y)]), 1);
-  const step = 410 / extent;
+  const step = 430 / extent;
   const points = selected.map((point) => ({
     x: 500 + point.x * step,
     y: 500 + point.y * step,
@@ -378,12 +382,22 @@ function petalGeometry(total: number): LayoutGeometry {
   counts.forEach((count, petal) => {
     const direction = petal * Math.PI / 3 - Math.PI / 2;
     const rotation = direction * 180 / Math.PI;
-    const cx = 500 + Math.cos(direction) * 280;
-    const cy = 500 + Math.sin(direction) * 280;
-    for (let index = 0; index < count; index += 1) {
-      const angle = (Math.PI * 2 * index) / count;
-      const along = Math.cos(angle) * 150;
-      const across = Math.sin(angle) * 70;
+    const cx = 500 + Math.cos(direction) * 315;
+    const cy = 500 + Math.sin(direction) * 315;
+    const rx = 130;
+    const ry = 108;
+    // 密集关卡在花心与每片花瓣之间放一个点，腾出花瓣轮廓上的点按空间。
+    points.push({
+      x: 500 + Math.cos(direction) * 100,
+      y: 500 + Math.sin(direction) * 100,
+      nodeShape: "petal",
+      nodeRotation: rotation
+    });
+    const rimCount = count - 1;
+    for (let index = 0; index < rimCount; index += 1) {
+      const angle = (Math.PI * 2 * index) / rimCount;
+      const along = Math.cos(angle) * rx;
+      const across = Math.sin(angle) * ry;
       points.push({
         x: cx + along * Math.cos(direction) - across * Math.sin(direction),
         y: cy + along * Math.sin(direction) + across * Math.cos(direction),
@@ -391,14 +405,14 @@ function petalGeometry(total: number): LayoutGeometry {
         nodeRotation: rotation
       });
     }
-    guides.push({ kind: "ellipse", cx, cy, rx: 150, ry: 70, rotation });
+    guides.push({ kind: "ellipse", cx, cy, rx, ry, rotation });
   });
   return { points, guides };
 }
 
 function trackGeometry(total: number): LayoutGeometry {
   const lanes = total <= 20 ? 2 : 3;
-  const sizes = lanes === 2 ? [[275, 175], [430, 345]] : [[270, 170], [350, 260], [430, 350]];
+  const sizes = lanes === 2 ? [[275, 175], [430, 345]] : [[230, 145], [335, 245], [440, 345]];
   const counts = distributeWeighted(total, sizes.map(([rx, ry]) => rx + ry), 4);
   const points: LayoutPoint[] = [];
   const guides: LayoutGuide[] = [];
@@ -432,7 +446,7 @@ function snakeGeometry(total: number): LayoutGeometry {
   const points: LayoutPoint[] = [];
   let path = "";
   counts.forEach((count, row) => {
-    const y = rows === 1 ? 500 : 100 + (800 * row) / (rows - 1);
+    const y = 100 + (800 * row) / (rows - 1);
     for (let index = 0; index < count; index += 1) {
       const ratio = count === 1 ? 0.5 : index / (count - 1);
       const directed = row % 2 === 0 ? ratio : 1 - ratio;
@@ -496,18 +510,15 @@ function defaultNodeShape(shape: BoardShape): CellSpec["nodeShape"] {
   return "circle";
 }
 
-function textUnitWidth(label: string): number {
-  return [...label].reduce((width, character) => {
-    if (character === "1" || character === "I") return width + 0.42;
-    if (character === "M" || character === "W") return width + 0.78;
-    return width + 0.62;
-  }, 0);
+export function vectorFontSize(visualRadius: number, fontScale: number): number {
+  // 1000 单位画布缩至 292px 时，最小训练字号（0.76 倍）仍有 12px。
+  return Math.max(54.1, visualRadius * 1.02) * fontScale;
 }
 
 function textHalfExtents(label: string, fontScale: number, rotation: number, visualRadius: number): Point {
-  const fontSize = visualRadius * VECTOR_FONT_RATIO * fontScale;
-  const width = fontSize * textUnitWidth(label);
-  const height = fontSize * 1.05;
+  const fontSize = vectorFontSize(visualRadius, fontScale);
+  const width = fontSize * label.length * 0.62;
+  const height = fontSize * 1.25;
   const radians = Math.abs(rotation) * Math.PI / 180;
   return {
     x: (Math.cos(radians) * width + Math.sin(radians) * height) / 2,

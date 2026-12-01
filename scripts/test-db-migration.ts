@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import { recentPlays, recordCompletion } from "../packages/server/services/scores";
 import { initializeSchema } from "../packages/server/services/db";
 
 const database = new DatabaseSync(":memory:");
@@ -51,5 +52,20 @@ assert.equal(
   0
 );
 
+const attempt = { level: 12, ms: 11000, errors: 1, seed: 123, playedAt: 2000, submissionId: "b".repeat(32) };
+const newResult = recordCompletion(database, "legacy-user", attempt, "v3");
+assert.ok(newResult);
+assert.equal(newResult.plays, 4);
+assert.deepEqual(recordCompletion(database, "legacy-user", attempt, "v3"), newResult);
+assert.equal(recordCompletion(database, "legacy-user", { ...attempt, level: 9 }, "v3"), null);
+assert.equal(recordCompletion(database, "other", attempt, "v3")?.plays, 1, "keys are scoped to a player");
+recordCompletion(database, "legacy-user", { ...attempt, playedAt: 500, submissionId: "a".repeat(32) }, "v3");
+const page = recentPlays(database, "legacy-user", 1);
+assert.deepEqual(page.plays.map(p => p.playedAt), [2000]);
+const otherPage = recentPlays(database, "legacy-user", 3, page.nextCursor!);
+assert.deepEqual(otherPage.plays.map(p => p.playedAt), [1000, 500], "late offline uploads keep their training date");
+database.exec(`CREATE TRIGGER fail_best BEFORE INSERT ON bests_rulesets BEGIN SELECT RAISE(ABORT, 'test'); END;`);
+assert.throws(() => recordCompletion(database, "legacy-user", { ...attempt, submissionId: "c".repeat(32) }, "v3"));
+assert.equal(database.prepare("SELECT COUNT(*) AS n FROM plays WHERE submission_id = ?").get("c".repeat(32))!.n, 0);
 database.close();
 console.log("database migration test passed: legacy records preserved as v2");

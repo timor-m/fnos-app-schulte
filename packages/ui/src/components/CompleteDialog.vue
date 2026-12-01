@@ -1,18 +1,21 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
-import { ArrowLeft, ArrowRight, Check, Copy, Crown, Home, LoaderCircle, RotateCcw, Star, TriangleAlert } from "lucide-vue-next";
+import { ArrowLeft, ArrowRight, Check, Copy, Crown, Download, Home, LoaderCircle, RotateCcw, Star, TriangleAlert } from "lucide-vue-next";
 import { shapeName, type BoardShape } from "../game/levels";
-import { formatElapsed, formatPace, starsFor } from "../game/format";
+import type { ScoreSyncStatus } from "../game/api";
+import { formatElapsed, formatPace, rateTime } from "../game/format";
 import { createResultPoster } from "../game/poster";
 
 const props = defineProps<{
   level: number;
   shape: BoardShape;
   targetCount: number;
+  timeLimitMs: number | null;
   timeMs: number;
   errors: number;
   best: number | null;
   isNewBest: boolean;
+  syncStatus: ScoreSyncStatus;
   levelBest: number | null;
   isLevelBest: boolean;
   hasNext: boolean;
@@ -22,18 +25,24 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "next"): void;
   (e: "replay"): void;
+  (e: "retry-sync"): void;
   (e: "home"): void;
 }>();
 
 const shareState = ref<"idle" | "working" | "copied" | "failed">("idle");
+const canCopyImage = typeof navigator.clipboard?.write === "function" && typeof ClipboardItem !== "undefined";
+const posterUrl = ref("");
+let closed = false;
 let shareResetTimer: number | null = null;
 
 onBeforeUnmount(() => {
+  closed = true;
+  if (posterUrl.value) URL.revokeObjectURL(posterUrl.value);
   if (shareResetTimer !== null) window.clearTimeout(shareResetTimer);
 });
-const stars = computed(() => starsFor(props.timeMs, props.targetCount));
+const rating = computed(() => rateTime(props.timeMs, props.targetCount, props.timeLimitMs));
 
-const starLabel = computed(() => ["继续加油", "表现出色", "眼疾手快"][stars.value - 1]);
+const starLabel = computed(() => ["继续加油", "表现出色", "眼疾手快"][rating.value.stars - 1]);
 
 const STAR_SHARDS = [
   { x: -28, y: -18, rotation: -36 },
@@ -79,9 +88,6 @@ async function shareResult() {
   if (shareResetTimer !== null) window.clearTimeout(shareResetTimer);
 
   try {
-    if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
-      throw new Error("Image clipboard is unavailable");
-    }
     const poster = createResultPoster({
       level: props.level,
       shapeName: shapeName(props.shape),
@@ -90,21 +96,33 @@ async function shareResult() {
       errors: props.errors,
       pace: formatPace(props.timeMs, props.targetCount),
       best: props.best !== null ? formatElapsed(props.best) : "--",
-      stars: stars.value,
+      stars: rating.value.stars,
       starLabel: starLabel.value,
       isNewBest: props.isNewBest
     });
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": poster })]);
-    shareState.value = "copied";
+    if (canCopyImage) {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": poster })]);
+        shareState.value = "copied";
+      } catch {
+        // The browser can expose the clipboard but deny image writes.
+      }
+    }
+    if (shareState.value !== "copied") {
+      const image = await poster;
+      if (closed) return;
+      posterUrl.value = URL.createObjectURL(image);
+      shareState.value = "idle";
+    }
   } catch {
     shareState.value = "failed";
   }
-  shareResetTimer = window.setTimeout(() => (shareState.value = "idle"), 2400);
+  if (!closed) shareResetTimer = window.setTimeout(() => (shareState.value = "idle"), 2400);
 }
 </script>
 
 <template>
-  <div class="dialog-backdrop" role="dialog" aria-modal="true" aria-label="通关成绩">
+  <dialog v-dialog-focus class="dialog-backdrop" role="dialog" aria-modal="true" aria-label="通关成绩">
     <div class="dialog dialog-win">
       <span
         v-for="(piece, i) in confetti"
@@ -140,16 +158,16 @@ async function shareResult() {
       <p class="dialog-eyebrow">{{ isNewBest ? "新纪录" : "闯关成功" }}</p>
       <h2>第 {{ level }} 关 · {{ shapeName(shape) }}</h2>
 
-      <div class="stars" :aria-label="`${stars} 星评价`">
+      <div class="stars" :aria-label="`${rating.stars} 星评价`">
         <span
           v-for="n in 3"
           :key="n"
           class="star-stage"
-          :class="{ earned: n <= stars, featured: n === 2 }"
+          :class="{ earned: n <= rating.stars, featured: n === 2 }"
         >
           <Star class="star-base" fill="currentColor" :stroke-width="0" />
           <span
-            v-if="n <= stars"
+            v-if="n <= rating.stars"
             class="star-fill"
             :style="{ '--star-fill-delay': `${0.18 + n * 0.34}s` }"
             aria-hidden="true"
@@ -157,7 +175,7 @@ async function shareResult() {
             <Star class="star-color" fill="currentColor" :stroke-width="0" />
           </span>
           <span
-            v-for="(shard, shardIndex) in n <= stars ? STAR_SHARDS : []"
+            v-for="(shard, shardIndex) in n <= rating.stars ? STAR_SHARDS : []"
             :key="shardIndex"
             class="star-shard"
             :style="{
@@ -170,7 +188,9 @@ async function shareResult() {
           ></span>
         </span>
       </div>
-      <p class="star-label">{{ starLabel }}</p>
+      <p class="star-label">
+        {{ starLabel }}<template v-if="rating.secondsToNextStar !== null"> · 再快 {{ rating.secondsToNextStar.toFixed(1) }} 秒可获{{ rating.stars === 1 ? "两星" : "三星" }}</template>
+      </p>
 
       <p class="win-time mono">{{ formatElapsed(timeMs) }}</p>
 
@@ -189,15 +209,23 @@ async function shareResult() {
         </div>
       </dl>
 
+      <p v-if="syncStatus !== 'synced'" class="score-sync-status" role="status">
+        <span v-if="syncStatus === 'sending'">正在同步成绩…</span>
+        <span v-else-if="syncStatus === 'rejected'">本次用时超出排行榜记录范围。</span>
+        <span v-else-if="syncStatus === 'pending'">成绩已保存在本机，联网后自动同步。</span>
+        <span v-else>成绩尚未保存，请保持页面打开并重试。</span>
+        <button v-if="syncStatus === 'pending' || syncStatus === 'unsaved'" class="btn" type="button" @click="emit('retry-sync')">重试同步</button>
+      </p>
       <div class="dialog-actions" :class="hasNext ? 'actions-4' : 'actions-3'">
         <button type="button" class="btn" @click="emit('replay')"><RotateCcw :size="16" />再玩一次</button>
         <button v-if="hasNext" type="button" class="btn primary" @click="emit('next')"><ArrowRight :size="16" />下一关</button>
-        <button type="button" class="btn" :disabled="shareState === 'working'" @click="shareResult">
+        <a v-if="posterUrl" class="btn" :href="posterUrl" :download="`舒尔特训练-第${level}关.png`"><Download :size="16" />保存海报</a>
+        <button v-else type="button" class="btn" :disabled="shareState === 'working'" @click="shareResult">
           <LoaderCircle v-if="shareState === 'working'" :size="16" />
           <Check v-else-if="shareState === 'copied'" :size="16" />
           <TriangleAlert v-else-if="shareState === 'failed'" :size="16" />
           <Copy v-else :size="16" />
-          {{ shareState === "working" ? "生成中" : shareState === "copied" ? "已复制海报" : shareState === "failed" ? "复制失败" : "复制海报" }}
+          {{ shareState === "working" ? "生成中" : shareState === "copied" ? "已复制海报" : shareState === "failed" ? "生成失败，重试" : canCopyImage ? "复制海报" : "生成海报" }}
         </button>
         <button type="button" class="btn" @click="emit('home')">
           <ArrowLeft v-if="returnToPrevious" :size="16" />
@@ -205,6 +233,7 @@ async function shareResult() {
           {{ returnToPrevious ? "返回" : "返回主页" }}
         </button>
       </div>
+      <img v-if="posterUrl" class="result-poster" :src="posterUrl" :alt="`第 ${level} 关成绩海报，可长按保存`" />
     </div>
-  </div>
+  </dialog>
 </template>

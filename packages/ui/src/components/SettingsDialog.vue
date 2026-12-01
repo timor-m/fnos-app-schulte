@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from "vue";
 import { ChevronRight, Info, Trash2, X } from "lucide-vue-next";
 import type { GameSettings } from "../game/storage";
 
@@ -18,35 +17,10 @@ const emit = defineEmits<{
   (e: "account"): void;
 }>();
 
-const closeButton = ref<HTMLButtonElement | null>(null);
-const aboutButton = ref<HTMLButtonElement | null>(null);
-const clearButton = ref<HTMLButtonElement | null>(null);
-let lastTrigger: HTMLButtonElement | null = null;
-
-onMounted(() => closeButton.value?.focus());
-
-watch(
-  () => props.inactive,
-  async (inactive) => {
-    if (inactive) return;
-    await nextTick();
-    lastTrigger?.focus();
-  }
-);
-
-function requestClear() {
-  lastTrigger = clearButton.value;
-  emit("clear");
-}
-
-function requestAbout() {
-  lastTrigger = aboutButton.value;
-  emit("about");
-}
 </script>
 
 <template>
-  <div
+  <dialog v-dialog-focus
     class="dialog-backdrop"
     :class="{ inactive: props.inactive }"
     role="dialog"
@@ -55,12 +29,12 @@ function requestAbout() {
     :inert="props.inactive"
     aria-label="设置"
     @click.self="emit('close')"
-    @keydown.esc.stop.prevent="emit('close')"
+    @cancel.prevent="emit('close')"
   >
     <div class="dialog">
       <div class="dialog-head">
         <h2>设置</h2>
-        <button ref="closeButton" class="icon-btn" type="button" aria-label="关闭" @click="emit('close')">
+        <button class="icon-btn" type="button" aria-label="关闭" @click="emit('close')">
           <X :size="20" />
         </button>
       </div>
@@ -75,6 +49,7 @@ function requestAbout() {
           class="switch"
           :class="{ on: props.settings.sound }"
           role="switch"
+          aria-label="音效"
           :aria-checked="props.settings.sound"
           @click="emit('update', { sound: !props.settings.sound })"
         >
@@ -92,6 +67,7 @@ function requestAbout() {
           class="switch"
           :class="{ on: props.settings.haptics }"
           role="switch"
+          aria-label="震动反馈"
           :aria-checked="props.settings.haptics"
           @click="emit('update', { haptics: !props.settings.haptics })"
         >
@@ -104,7 +80,7 @@ function requestAbout() {
           <strong>清理缓存</strong>
           <p>清理本机保存的成绩、进度与解锁记录</p>
         </div>
-        <button ref="clearButton" type="button" class="btn danger" @click="requestClear"><Trash2 :size="15" />清理</button>
+        <button type="button" class="btn danger" @click="emit('clear')"><Trash2 :size="15" />清理</button>
       </div>
 
       <button v-if="props.localAccount" type="button" class="setting-row setting-link" @click="emit('account')">
@@ -118,7 +94,7 @@ function requestAbout() {
         <ChevronRight :size="19" />
       </button>
 
-      <button ref="aboutButton" type="button" class="setting-row setting-link" @click="requestAbout">
+      <button type="button" class="setting-row setting-link" @click="emit('about')">
         <span class="setting-link-label">
           <Info :size="19" />
           <span>
@@ -129,5 +105,5 @@ function requestAbout() {
         <ChevronRight :size="19" />
       </button>
     </div>
-  </div>
+  </dialog>
 </template>

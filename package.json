@@ -1,6 +1,6 @@
 {
   "name": "fnos-app-schulte",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "舒尔特注意力训练游戏（fnOS Native 应用）",
   "type": "module",
   "workspaces": [
@@ -20,7 +20,8 @@
     "test:scores": "jiti scripts/test-score-merge.ts",
     "test:storage": "jiti scripts/test-storage.ts",
     "test:format": "jiti scripts/test-format.ts",
-    "test": "npm run test:levels && npm run test:format && npm run test:storage && npm run test:db && npm run test:scores",
+    "test:feedback": "jiti scripts/test-feedback.ts",
+    "test": "npm run test:levels && npm run test:format && npm run test:storage && npm run test:db && npm run test:scores && npm run test:feedback",
     "start": "node scripts/start.mjs",
     "download:fnpack": "node scripts/download-fnpack.mjs",
     "prepare:package": "node scripts/prepare-package.mjs",

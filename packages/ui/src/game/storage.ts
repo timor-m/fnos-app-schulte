@@ -1,132 +1,193 @@
-import { LAYOUT_UNLOCKS, type LayoutUnlock, type Ruleset } from "./levels";
+import { firstPlayableLevel, LAYOUT_UNLOCKS, type LayoutUnlock, type Ruleset } from "./levels";
 
 const SETTINGS_KEY = "schulte:settings:v2";
-const UNLOCKS_KEY = "schulte:layout-unlocks:v3";
+const RECENT_PLAY_KEY = "recent-play:v3";
+let owner: string | null = null;
+const temporaryValues = new Map<string, string>();
 
-function progressKey(ruleset: Ruleset): string {
-  return `schulte:progress:${ruleset}`;
+export function setScoreOwner(uid: string | null): void {
+  owner = uid;
 }
 
-function recordsKey(ruleset: Ruleset): string {
-  return `schulte:records:${ruleset}`;
+export function scoreOwner(): string | null {
+  return owner;
 }
 
-export type RecordsMap = Record<string, number>;
+function accountPrefix(uid: string): string {
+  return `schulte:user:${encodeURIComponent(uid)}:`;
+}
 
-export type GameSettings = {
-  sound: boolean;
-  haptics: boolean;
-};
+function accountKey(key: string): string | null {
+  return owner ? accountPrefix(owner) + key : null;
+}
 
-export const DEFAULT_SETTINGS: GameSettings = {
-  sound: true,
-  haptics: true
-};
+export type GameSettings = { sound: boolean; haptics: boolean };
+export const DEFAULT_SETTINGS: GameSettings = { sound: true, haptics: true };
 
-function readJson<T extends object>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return { ...fallback };
-    return { ...fallback, ...(JSON.parse(raw) as Partial<T>) };
-  } catch {
-    return { ...fallback };
+function readJson<T>(key: string | null, fallback: T): T {
+  if (key) {
+    try {
+      const value = temporaryValues.get(key) ?? localStorage.getItem(key);
+      if (value !== null) return JSON.parse(value) ?? fallback;
+    } catch { /* 本地存储可能被系统禁用。 */ }
   }
+  return fallback;
 }
 
-function writeJson(key: string, value: unknown): void {
+function writeJson(key: string | null, value: unknown): boolean {
+  if (!key) return false;
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    temporaryValues.delete(key);
+    return true;
   } catch {
-    // 隐私模式等场景下静默失败，不影响游戏
+    temporaryValues.set(key, JSON.stringify(value));
+    return false;
   }
 }
 
-/** 已完成的最大关卡号，0 表示尚未通关任何关卡 */
-export function loadProgress(ruleset: Ruleset = "v3"): number {
-  try {
-    const raw = localStorage.getItem(progressKey(ruleset));
-    const value = raw ? Number(JSON.parse(raw)) : 0;
-    return Number.isFinite(value) ? value : 0;
-  } catch {
-    return 0;
+export function loadRecords(ruleset: Ruleset = "v3"): Record<string, number> {
+  const records = readJson(accountKey(`records:${ruleset}`), {} as Record<string, number>);
+  if (ruleset === "v3") {
+    for (const play of pendingScores()) {
+      records[play.level] = Math.min(records[play.level] ?? Infinity, play.ms);
+    }
   }
+  return records;
 }
 
-export function saveProgress(level: number, ruleset: Ruleset = "v3"): void {
-  writeJson(progressKey(ruleset), level);
+export function mergeBestTimes(records: Array<{ level: number; bestMs: number }>, ruleset: Ruleset = "v3") {
+  const key = accountKey(`records:${ruleset}`);
+  const bests = readJson(key, {} as Record<string, number>);
+  let changed = false;
+  for (const { level, bestMs } of records) {
+    if (bestMs < (bests[level] ?? Infinity)) {
+      bests[level] = bestMs;
+      changed = true;
+    }
+  }
+  if (changed) writeJson(key, bests);
 }
 
-export function loadRecords(ruleset: Ruleset = "v3"): RecordsMap {
-  try {
-    const raw = localStorage.getItem(recordsKey(ruleset));
-    return raw ? (JSON.parse(raw) as RecordsMap) : {};
-  } catch {
-    return {};
-  }
+export function completedLevels(records = loadRecords()): Set<number> {
+  return new Set(Object.keys(records).map(Number));
+}
+
+type RecentPlay = { level: number; playedAt: number };
+
+export function rememberRecentPlay(play: RecentPlay, uid = owner): void {
+  if (!uid) return;
+  const key = accountPrefix(uid) + RECENT_PLAY_KEY;
+  const previous = readJson<RecentPlay | null>(key, null);
+  if (previous && previous.playedAt > play.playedAt) return;
+  if (previous?.playedAt === play.playedAt && previous.level === play.level) return;
+  writeJson(key, { level: play.level, playedAt: play.playedAt });
+}
+
+export function nextTrainingLevel(doneLevels: ReadonlySet<number>): number {
+  const saved = readJson<RecentPlay | null>(accountKey(RECENT_PLAY_KEY), null);
+  const pending = pendingScores().at(-1);
+  const recent = pending && (!saved || pending.playedAt >= saved.playedAt) ? pending : saved;
+  return firstPlayableLevel(doneLevels, recent?.level);
 }
 
 export function bestTime(level: number, ruleset: Ruleset = "v3"): number | null {
-  const value = loadRecords(ruleset)[`lv:${level}`];
-  return typeof value === "number" ? value : null;
+  return loadRecords(ruleset)[level] ?? null;
 }
 
 export function saveRecord(level: number, ms: number, ruleset: Ruleset = "v3"): boolean {
-  const records = loadRecords(ruleset);
-  const key = `lv:${level}`;
-  const previous = records[key];
-  const isBest = typeof previous !== "number" || ms < previous;
-  if (isBest) {
-    records[key] = ms;
-    writeJson(recordsKey(ruleset), records);
-  }
-  return isBest;
-}
-
-export function completedCount(ruleset: Ruleset = "v3"): number {
-  return Object.keys(loadRecords(ruleset)).length;
+  const previous = bestTime(level, ruleset);
+  if (previous !== null && previous <= ms) return false;
+  mergeBestTimes([{ level, bestMs: ms }], ruleset);
+  return true;
 }
 
 export function seenLayoutUnlocks(): Set<number> {
-  try {
-    const raw = localStorage.getItem(UNLOCKS_KEY);
-    const values = raw ? (JSON.parse(raw) as unknown[]) : [];
-    return new Set(values.filter((value): value is number => Number.isInteger(value)));
-  } catch {
-    return new Set();
-  }
+  const values = readJson<unknown>(accountKey("layout-unlocks:v3"), []);
+  return new Set(Array.isArray(values) ? values.filter(Number.isInteger) : []);
 }
 
-export function markLayoutUnlockSeen(level: number): void {
+export function markLayoutUnlockSeen(level: number, doneLevels = completedLevels()): void {
   const seen = seenLayoutUnlocks();
   for (const unlock of LAYOUT_UNLOCKS) {
-    if (unlock.afterLevel !== null && unlock.level <= level) seen.add(unlock.level);
+    if (unlock.afterLevel !== null && doneLevels.has(unlock.afterLevel) && unlock.level <= level) seen.add(unlock.level);
   }
-  writeJson(UNLOCKS_KEY, [...seen].sort((a, b) => a - b));
+  writeJson(accountKey("layout-unlocks:v3"), [...seen]);
 }
 
-export function highestUnseenLayoutUnlock(progress: number): LayoutUnlock | null {
+export function highestUnseenLayoutUnlock(doneLevels: ReadonlySet<number>): LayoutUnlock | null {
   const seen = seenLayoutUnlocks();
-  return [...LAYOUT_UNLOCKS]
-    .filter((unlock) => unlock.afterLevel !== null && unlock.afterLevel <= progress && !seen.has(unlock.level))
-    .sort((a, b) => b.level - a.level)[0] ?? null;
+  return [...LAYOUT_UNLOCKS].reverse().find((unlock) => unlock.afterLevel !== null && doneLevels.has(unlock.afterLevel) && !seen.has(unlock.level)) ?? null;
+}
+
+export type PendingScore = {
+  uid: string;
+  submissionId: string;
+  level: number;
+  ms: number;
+  errors: number;
+  seed: number | null;
+  playedAt: number;
+};
+
+export function enqueueScore(play: Pick<PendingScore, "level" | "ms" | "errors" | "seed">) {
+  if (!owner) throw new Error("需要确认账号后才能保存成绩");
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const submissionId = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const score: PendingScore = { ...play, uid: owner, submissionId, playedAt: Date.now() };
+  const persisted = writeJson(accountKey(`pending:${submissionId}`), score);
+  return { score, persisted };
+}
+
+export function pendingScores(): PendingScore[] {
+  if (!owner) return [];
+  const scores: PendingScore[] = [];
+  const prefix = accountKey("pending:")!;
+  const keys = new Set(temporaryValues.keys());
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key) keys.add(key);
+    }
+  } catch { /* 无持久存储时，仍可在当前页面重试。 */ }
+  for (const key of keys) {
+    if (!key.startsWith(prefix)) continue;
+    const score = readJson<PendingScore | null>(key, null);
+    if (score?.uid === owner && key === prefix + score.submissionId) scores.push(score);
+  }
+  return scores.sort((a, b) => a.playedAt - b.playedAt);
+}
+
+export function removePendingScore(score: PendingScore): void {
+  const key = accountPrefix(score.uid) + "pending:" + score.submissionId;
+  temporaryValues.delete(key);
+  try {
+    localStorage.removeItem(key);
+  } catch { /* 关闭存储后可通过幂等请求安全重试。 */ }
 }
 
 export function loadSettings(): GameSettings {
-  return readJson<GameSettings>(SETTINGS_KEY, DEFAULT_SETTINGS);
+  return { ...DEFAULT_SETTINGS, ...readJson(SETTINGS_KEY, {}) };
 }
 
 export function saveSettings(settings: GameSettings): void {
   writeJson(SETTINGS_KEY, settings);
 }
 
+export function hasSeenTimedWarmup(): boolean {
+  return readJson(accountKey("timed-warmup:v3"), false);
+}
+
+export function markTimedWarmupSeen(): void {
+  writeJson(accountKey("timed-warmup:v3"), true);
+}
+
 export function clearAllData(): void {
-  try {
-    for (const ruleset of ["v2", "v3"] as const) {
-      localStorage.removeItem(progressKey(ruleset));
-      localStorage.removeItem(recordsKey(ruleset));
-    }
-    localStorage.removeItem(UNLOCKS_KEY);
-  } catch {
-    // ignore
+  if (!owner) return;
+  // 待同步成绩是唯一的训练流水，清理缓存后仍需补传。
+  for (const suffix of ["records:v2", "records:v3", RECENT_PLAY_KEY, "layout-unlocks:v3", "timed-warmup:v3"]) {
+    const key = accountKey(suffix)!;
+    temporaryValues.delete(key);
+    try { localStorage.removeItem(key); } catch { /* ignore */ }
   }
 }

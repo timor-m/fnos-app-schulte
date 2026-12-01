@@ -7,11 +7,7 @@ export default defineNitroConfig({
   output: {
     dir: ".server-dist"
   },
-  publicAssets: [
-    {
-      dir: ".ui-dist"
-    }
-  ],
+  publicAssets: process.env.VITE_DEV_SERVER_URL ? [] : [{ dir: ".ui-dist" }],
   runtimeConfig: {
     appName: templateConfig.appName,
     appTitle: templateConfig.appTitle,

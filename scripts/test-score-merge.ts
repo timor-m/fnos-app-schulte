@@ -71,5 +71,9 @@ assert.deepEqual(
   ]
 );
 
+database.exec(`INSERT INTO users VALUES ('b2', '丙'); INSERT INTO bests_rulesets VALUES ('b2','v3',1,9000,1,450)`);
+assert.deepEqual(mergedLevelLeaderboard(database, 1).map((row) => row.rank), [1, 1, 3]);
+assert.equal(mergedRecordsForUser(database, "b2")[0].isFastest, true);
+assert.equal(mergedOverallRankForUser(database, "b2"), mergedOverallRankForUser(database, "b"));
 database.close();
 console.log("score merge tests passed: rulesets share one leaderboard and profile");

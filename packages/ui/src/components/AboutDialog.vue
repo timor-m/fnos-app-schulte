@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { onBeforeUnmount, ref } from "vue";
 import { Check, Copy, ExternalLink, Github, MessageCircle, X } from "lucide-vue-next";
 import packageMeta from "../../../../package.json";
 import templateConfig from "../../../../template.config.json";
@@ -9,7 +9,6 @@ const emit = defineEmits<{
   (e: "close"): void;
 }>();
 
-const closeButton = ref<HTMLButtonElement | null>(null);
 
 const QQ_GROUP = "1016244594";
 const qqCopied = ref(false);
@@ -41,29 +40,24 @@ async function copyQqGroup() {
   qqCopiedTimer = window.setTimeout(() => (qqCopied.value = false), 2000);
 }
 
-onMounted(async () => {
-  await nextTick();
-  closeButton.value?.focus();
-});
-
 onBeforeUnmount(() => {
   if (qqCopiedTimer !== null) window.clearTimeout(qqCopiedTimer);
 });
 </script>
 
 <template>
-  <div
+  <dialog v-dialog-focus
     class="dialog-backdrop"
     role="dialog"
     aria-modal="true"
     aria-label="关于"
     @click.self="emit('close')"
-    @keydown.esc.stop.prevent="emit('close')"
+    @cancel.prevent="emit('close')"
   >
     <div class="dialog about-dialog">
       <div class="dialog-head">
         <h2>关于</h2>
-        <button ref="closeButton" class="icon-btn" type="button" aria-label="关闭" @click="emit('close')">
+        <button class="icon-btn" type="button" aria-label="关闭" @click="emit('close')">
           <X :size="20" />
         </button>
       </div>
@@ -115,5 +109,5 @@ onBeforeUnmount(() => {
         <Copy v-else :size="15" />
       </button>
     </div>
-  </div>
+  </dialog>
 </template>

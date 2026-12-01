@@ -113,6 +113,10 @@ export function isRuleset(value: unknown): value is Ruleset {
   return value === "v2" || value === "v3";
 }
 
+export function isValidScoreTime(ms: number): boolean {
+  return Number.isFinite(ms) && ms >= 500 && ms <= 3_600_000;
+}
+
 export function isValidLevel(level: number): boolean {
   return Number.isInteger(level) && level >= 1 && level <= MAX_LEVEL;
 }
@@ -241,11 +245,15 @@ export function levelBand(level: number): string {
 
 export function isLevelUnlocked(level: number, doneLevels: ReadonlySet<number>): boolean {
   if (level < SEQUENTIAL_FROM_LEVEL) return true;
-  return doneLevels.has(level - 1);
+  return doneLevels.has(level) || doneLevels.has(level - 1);
 }
 
-export function firstPlayableLevel(doneLevels: ReadonlySet<number>): number {
-  for (let level = 1; level <= MAX_LEVEL; level += 1) {
+export function firstPlayableLevel(doneLevels: ReadonlySet<number>, afterLevel = 0): number {
+  // A legacy best-times cache has no chronology, unless it contains exactly one level.
+  const candidate = doneLevels.size === 1 ? (doneLevels.values().next().value ?? 0) : afterLevel;
+  const last = doneLevels.has(candidate) && isValidLevel(candidate) ? candidate : 0;
+  for (let offset = 0; offset < MAX_LEVEL; offset += 1) {
+    const level = (last + offset) % MAX_LEVEL + 1;
     if (!doneLevels.has(level) && isLevelUnlocked(level, doneLevels)) return level;
   }
   return MAX_LEVEL;

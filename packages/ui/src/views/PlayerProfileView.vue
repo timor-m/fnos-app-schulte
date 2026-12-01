@@ -14,6 +14,7 @@ const emit = defineEmits<{
 
 const player = ref<PlayerData | null>(null);
 const loading = ref(true);
+const missing = ref(false);
 const showAllRecords = ref(false);
 const plays = ref<PlayItem[]>([]);
 const playsCursor = ref<number | null>(null);
@@ -78,9 +79,11 @@ async function loadMore() {
   }
 }
 
-onMounted(async () => {
+async function loadPlayer() {
   loading.value = true;
-  player.value = await fetchPlayer(props.uid);
+  const result = await fetchPlayer(props.uid);
+  missing.value = result === "missing";
+  player.value = result === "missing" ? null : result;
   loading.value = false;
   if (!player.value) return;
 
@@ -95,7 +98,9 @@ onMounted(async () => {
     { rootMargin: "240px" }
   );
   observer.observe(sentinel.value);
-});
+}
+
+onMounted(loadPlayer);
 
 onBeforeUnmount(() => observer?.disconnect());
 </script>
@@ -217,9 +222,9 @@ onBeforeUnmount(() => observer?.disconnect());
       </section>
     </template>
 
-    <div v-else class="board-empty">
-      <p>找不到这位玩家</p>
-      <span>该家庭成员可能尚未产生训练记录</span>
+    <div v-else class="board-empty" role="status">
+      <p>{{ missing ? "找不到这位玩家" : "玩家资料加载失败" }}</p>
+      <button v-if="!missing" type="button" class="btn" @click="loadPlayer">重新加载</button>
     </div>
   </main>
 </template>

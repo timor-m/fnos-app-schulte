@@ -9,7 +9,7 @@ import {
   timeLimitForLevel,
   unlockedShapesForLevel
 } from "../packages/shared/levels";
-import { buildLevel, canonicalSeed } from "../packages/ui/src/game/levels";
+import { buildLevel, canonicalSeed, vectorFontSize } from "../packages/ui/src/game/levels";
 
 const NODE_EXTENT: Record<string, number> = {
   circle: 1,
@@ -19,19 +19,12 @@ const NODE_EXTENT: Record<string, number> = {
   capsule: 1.38,
   petal: 1.12
 };
-
-function textWidth(label: string): number {
-  return [...label].reduce((width, character) => {
-    if (character === "1" || character === "I") return width + 0.42;
-    if (character === "M" || character === "W") return width + 0.78;
-    return width + 0.62;
-  }, 0);
-}
+const MOBILE_BOARD_SCALE = 292 / 1000; // 320px 视口，两侧各留 14px。
 
 function textExtents(cell: ReturnType<typeof buildLevel>["cells"][number]) {
-  const fontSize = cell.visualRadius * 1.02 * cell.fontScale;
-  const width = fontSize * textWidth(cell.label);
-  const height = fontSize * 1.05;
+  const fontSize = vectorFontSize(cell.visualRadius, cell.fontScale);
+  const width = fontSize * cell.label.length * 0.62;
+  const height = fontSize * 1.25;
   const radians = Math.abs(cell.rotation) * Math.PI / 180;
   return {
     x: (Math.cos(radians) * width + Math.sin(radians) * height) / 2,
@@ -103,12 +96,18 @@ for (let level = 1; level <= MAX_LEVEL; level += 1) {
     assert.ok(cell.y - cell.visualRadius >= 0 && cell.y + cell.visualRadius <= 1000, `第 ${level} 关纵向越界`);
     assert.ok(cell.fontScale >= profile.visual.fontMin - 0.001, `第 ${level} 关字号低于下限`);
     assert.ok(cell.fontScale <= profile.visual.fontMax + 0.001, `第 ${level} 关字号超过上限`);
+    if (first.shape !== "grid") {
+      assert.ok(vectorFontSize(cell.visualRadius, cell.fontScale) * MOBILE_BOARD_SCALE >= 12, `第 ${level} 关手机标签小于 12px`);
+    }
   }
   for (let left = 0; left < first.cells.length; left += 1) {
     for (let right = left + 1; right < first.cells.length; right += 1) {
       const a = first.cells[left];
       const b = first.cells[right];
       const distance = Math.hypot(a.x - b.x, a.y - b.y);
+      if (first.shape !== "grid") {
+        assert.ok(distance * MOBILE_BOARD_SCALE >= 24, `第 ${level} 关手机点按目标中心距小于 24px`);
+      }
       const minimum = first.shape === "hex"
         ? Math.sqrt(3) * Math.max(a.visualRadius, b.visualRadius)
         : a.visualRadius * NODE_EXTENT[a.nodeShape] + b.visualRadius * NODE_EXTENT[b.nodeShape];

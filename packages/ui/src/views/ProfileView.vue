@@ -1,16 +1,23 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
-import { Play, TrendingUp } from "lucide-vue-next";
-import { fetchMe, fetchMyPlays, type MeData, type PlayItem } from "../game/api";
-import { firstPlayableLevel, shapeForLevel } from "../game/levels";
+import { ChevronRight, MessageSquare, Play, TrendingUp } from "lucide-vue-next";
+import { fetchMe, fetchMyPlays, syncPendingScores, type MeData, type PlayItem } from "../game/api";
+import { MAX_LEVEL, shapeForLevel } from "../game/levels";
 import { formatElapsed } from "../game/format";
+import { completedLevels, nextTrainingLevel, pendingScores } from "../game/storage";
+import { loadFeedbackNotifications, unreadFeedback } from "../feedback/notifications";
 import ShapeIcon from "../components/ShapeIcon.vue";
 
 const emit = defineEmits<{
   (e: "play", level: number): void;
+  (e: "feedback"): void;
 }>();
 
 const me = ref<MeData | null>(null);
+const done = ref(completedLevels());
+const nextLevel = computed(() => nextTrainingLevel(done.value));
+const continueLabel = computed(() => done.value.size === MAX_LEVEL ? "再次挑战" : "继续训练");
+const pending = ref(pendingScores().length);
 const loading = ref(true);
 
 // 最近成绩：首屏来自 /api/me，之后按游标滚动加载
@@ -20,14 +27,23 @@ const loadingMore = ref(false);
 const loadError = ref(false);
 const sentinel = ref<HTMLElement | null>(null);
 let observer: IntersectionObserver | null = null;
+let profileRequest = 0;
 
 async function loadProfile() {
+  const request = ++profileRequest;
   loading.value = true;
+  loadingMore.value = false;
+  loadError.value = false;
   observer?.disconnect();
   observer = null;
   plays.value = [];
   playsCursor.value = null;
-  me.value = await fetchMe();
+  await syncPendingScores();
+  const profile = await fetchMe();
+  if (request !== profileRequest) return;
+  me.value = profile;
+  done.value = completedLevels();
+  pending.value = pendingScores().length;
   loading.value = false;
   if (me.value) {
     plays.value = me.value.recentPlays;
@@ -45,15 +61,25 @@ async function loadProfile() {
   }
 }
 
-onMounted(() => void loadProfile());
+onMounted(() => {
+  void loadProfile();
+  void loadFeedbackNotifications().catch(() => {});
+  window.addEventListener("online", loadProfile);
+});
 
-onBeforeUnmount(() => observer?.disconnect());
+onBeforeUnmount(() => {
+  profileRequest++;
+  window.removeEventListener("online", loadProfile);
+  observer?.disconnect();
+});
 
 async function loadMore() {
   if (loadingMore.value || playsCursor.value === null) return;
   loadingMore.value = true;
   loadError.value = false;
+  const request = profileRequest;
   const res = await fetchMyPlays(playsCursor.value);
+  if (request !== profileRequest) return;
   loadingMore.value = false;
   if (!res) {
     loadError.value = true;
@@ -97,25 +123,35 @@ function relativeTime(ts: number): string {
 
 <template>
   <main class="me-page">
+    <section v-if="me && !loading" class="me-hero">
+      <span class="avatar big" :style="avatarStyle">{{ initial }}</span>
+      <div class="me-id">
+        <h1>{{ me.user.username }}</h1>
+        <p v-if="me.user.guest">本机体验身份 · 安装到 fnOS 后自动使用 NAS 账号</p>
+        <p v-else>家庭成员</p>
+      </div>
+      <button
+        type="button"
+        class="btn primary me-continue"
+        :title="`第 ${nextLevel} 关`"
+        @click="emit('play', nextLevel)"
+      >
+        <Play :size="16" fill="currentColor" />{{ continueLabel }}
+      </button>
+    </section>
+
+    <button type="button" class="feedback-entry" @click="emit('feedback')">
+      <MessageSquare :size="18" aria-hidden="true" />
+      <span class="feedback-entry-copy">
+        <strong>反馈与进度</strong>
+        <small>提交问题、查看回复与处理进度</small>
+      </span>
+      <span v-if="unreadFeedback.length" class="feedback-entry-count">{{ unreadFeedback.length }} 条新进展</span>
+      <ChevronRight :size="17" aria-hidden="true" />
+    </button>
     <div v-if="loading" class="board-empty">加载中…</div>
-
     <template v-else-if="me">
-      <section class="me-hero">
-        <span class="avatar big" :style="avatarStyle">{{ initial }}</span>
-        <div class="me-id">
-          <h1>{{ me.user.username }}</h1>
-          <p v-if="me.user.guest">本机体验身份 · 安装到 fnOS 后自动使用 NAS 账号</p>
-          <p v-else>fnOS 家庭成员</p>
-        </div>
-        <button
-          type="button"
-          class="btn primary me-continue"
-          @click="emit('play', firstPlayableLevel(new Set(me.records.map((r) => r.level))))"
-        >
-          <Play :size="16" fill="currentColor" />继续训练
-        </button>
-      </section>
-
+      <p v-if="pending" role="status">本机有 {{ pending }} 次训练待同步。</p>
       <section class="me-stats">
         <div class="me-stat">
           <strong class="mono">{{ me.summary.completed }}</strong>
@@ -182,7 +218,30 @@ function relativeTime(ts: number): string {
 
     <div v-else class="board-empty">
       <p>服务暂不可用</p>
-      <span>成绩仍保存在本机</span>
+      <span>{{ pending ? `本机有 ${pending} 次训练待同步` : "暂时无法加载训练记录" }}</span>
+      <button class="btn" type="button" @click="loadProfile">重新加载</button>
+      <button class="btn primary" type="button" :title="`第 ${nextLevel} 关`" @click="emit('play', nextLevel)">{{ continueLabel }}</button>
     </div>
   </main>
 </template>
+
+<style scoped>
+.feedback-entry {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 13px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--brand-deep);
+  text-align: left;
+}
+.feedback-entry:hover { background: var(--surface-soft); }
+.feedback-entry-copy { display: grid; flex: 1; min-width: 0; gap: 3px; }
+.feedback-entry-copy strong { color: var(--text); }
+.feedback-entry-copy small { color: var(--muted); font-size: 13px; }
+.feedback-entry-count { font-size: 13px; white-space: nowrap; }
+</style>

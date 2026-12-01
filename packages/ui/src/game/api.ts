@@ -1,3 +1,5 @@
+import { mergeBestTimes, pendingScores, rememberRecentPlay, removePendingScore, scoreOwner, type PendingScore } from "./storage";
+
 // 以构建期确定的网关前缀为基准拼接 API 地址：
 // 不能用 "./api/" 相对当前页面 URL 解析——fnOS 桌面入口的 iframe 地址不带尾斜杠时，
 // 相对解析会丢一级路径变成 /app/api/*（404）。
@@ -6,7 +8,7 @@ const appBasePath = import.meta.env.BASE_URL.endsWith("/")
   : `${import.meta.env.BASE_URL}/`;
 const apiBase = new URL("api/", new URL(appBasePath, window.location.origin));
 
-function apiUrl(path: string): string {
+export function apiUrl(path: string): string {
   return new URL(path.replace(/^\//, ""), apiBase).toString();
 }
 
@@ -64,8 +66,13 @@ export type MeData = {
   playsCursor: number | null;
 };
 
-export function fetchMe(): Promise<MeData | null> {
-  return get<MeData>("me");
+export async function fetchMe(): Promise<MeData | null> {
+  const uid = scoreOwner();
+  const data = await get<MeData>("me");
+  if (!uid || uid !== scoreOwner() || data?.user.uid !== uid) return null;
+  mergeBestTimes(data.records);
+  if (data.recentPlays?.[0]) rememberRecentPlay(data.recentPlays[0]);
+  return data;
 }
 
 export type SessionInfo = {
@@ -74,7 +81,8 @@ export type SessionInfo = {
   username: string | null;
   isAdmin: boolean;
   guest?: boolean;
-  authMode?: "local" | "fnos";
+  mustChangePassword?: boolean;
+  authMode?: "local" | "fnos" | "development";
 };
 
 export function fetchSession(): Promise<SessionInfo | null> {
@@ -86,7 +94,7 @@ export async function login(username: string, password: string): Promise<boolean
   return res.ok && Boolean((await res.json() as Envelope<unknown>).ok);
 }
 
-export async function logout(): Promise<void> { await fetch(apiUrl("auth/logout"), { method: "POST" }); }
+export async function logout(): Promise<void> { const res = await fetch(apiUrl("auth/logout"), { method: "POST" }); if (!res.ok || !(await res.json()).ok) throw new Error("退出失败"); }
 
 export async function changePassword(password: string): Promise<{ ok: boolean; message?: string }> {
   try {
@@ -98,13 +106,15 @@ export async function changePassword(password: string): Promise<{ ok: boolean; m
   }
 }
 export type LocalAccount = { uid: string; username: string; mustChangePassword: boolean; disabledAt: number | null };
-export async function fetchAccounts(): Promise<LocalAccount[]> { return (await get<LocalAccount[]>("auth/accounts")) ?? []; }
+export async function fetchAccounts(): Promise<LocalAccount[] | null> { return get<LocalAccount[]>("auth/accounts"); }
 export async function createAccount(username: string): Promise<boolean> { const r=await fetch(apiUrl("auth/accounts"),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({username})}); return r.ok && Boolean((await r.json() as Envelope<unknown>).ok); }
 export async function resetAccount(uid: string): Promise<boolean> { const r=await fetch(apiUrl("auth/accounts/reset"),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({uid})}); return r.ok && Boolean((await r.json() as Envelope<unknown>).ok); }
 export async function deleteAccount(uid: string): Promise<{ ok: boolean; message?: string }> { try { const r=await fetch(apiUrl("auth/accounts/delete"),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({uid})}); const body=await r.json() as Envelope<unknown> & {error?:{message?:string}}; return {ok:r.ok&&Boolean(body.ok),message:body.error?.message}; } catch { return {ok:false,message:"服务暂时不可用"}; } }
 
-export function fetchMyPlays(cursor: number): Promise<{ plays: PlayItem[]; nextCursor: number | null } | null> {
-  return get<{ plays: PlayItem[]; nextCursor: number | null }>(`me-plays?cursor=${cursor}`);
+export async function fetchMyPlays(cursor: number) {
+  const uid = scoreOwner();
+  const data = await get<{ uid: string; plays: PlayItem[]; nextCursor: number | null }>(`me-plays?cursor=${cursor}`);
+  return uid && uid === scoreOwner() && uid === data?.uid ? data : null;
 }
 
 export type PlayerData = {
@@ -128,8 +138,16 @@ export type PlayerData = {
   playsCursor: number | null;
 };
 
-export function fetchPlayer(uid: string): Promise<PlayerData | null> {
-  return get<PlayerData>(`player?uid=${encodeURIComponent(uid)}`);
+export async function fetchPlayer(uid: string): Promise<PlayerData | "missing" | null> {
+  try {
+    const res = await fetch(apiUrl(`player?uid=${encodeURIComponent(uid)}`));
+    if (res.status === 404) return "missing";
+    if (!res.ok) return null;
+    const body = await res.json() as Envelope<PlayerData>;
+    return body.ok ? body.data : null;
+  } catch {
+    return null;
+  }
 }
 
 export function fetchPlayerPlays(
@@ -145,8 +163,13 @@ export function fetchOverallBoard(): Promise<{ entries: OverallEntry[] } | null>
   return get<{ entries: OverallEntry[] }>("leaderboard");
 }
 
-export function fetchLevelBoard(level: number): Promise<{ entries: LevelEntry[] } | null> {
-  return get<{ entries: LevelEntry[] }>(`leaderboard?level=${level}`);
+export async function fetchLevelBoard(level: number) {
+  const uid = scoreOwner();
+  const board = await get<{ entries: LevelEntry[]; viewerUid: string; personalBestMs: number | null }>(`leaderboard?level=${level}`);
+  if (uid && uid === scoreOwner() && board?.viewerUid === uid && typeof board.personalBestMs === "number") {
+    mergeBestTimes([{ level, bestMs: board.personalBestMs }]);
+  }
+  return board;
 }
 
 export type SubmitResult = {
@@ -157,22 +180,45 @@ export type SubmitResult = {
   isLevelBest: boolean;
 };
 
-export async function submitRecord(payload: {
-  level: number;
-  ms: number;
-  errors: number;
-  seed: number | null;
-}): Promise<SubmitResult | null> {
+export type ScoreSyncStatus = "sending" | "synced" | "pending" | "unsaved" | "rejected";
+type SyncResult = SubmitResult | "rejected" | null;
+
+const submissions = new Map<string, Promise<SyncResult>>();
+
+export function syncScore(score: PendingScore): Promise<SyncResult> {
+  if (score.uid !== scoreOwner()) return Promise.resolve(null);
+  const existing = submissions.get(score.submissionId);
+  if (existing) return existing;
+  const request = sendScore(score).finally(() => submissions.delete(score.submissionId));
+  submissions.set(score.submissionId, request);
+  return request;
+}
+
+async function sendScore(score: PendingScore): Promise<SyncResult> {
   try {
     const res = await fetch(apiUrl("records"), {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(score)
     });
+    if (res.status === 422) {
+      removePendingScore(score);
+      return "rejected";
+    }
     if (!res.ok) return null;
     const json = (await res.json()) as Envelope<SubmitResult>;
-    return json.ok ? json.data : null;
+    if (!json.ok) return null;
+    if (score.uid === scoreOwner()) mergeBestTimes([{ level: score.level, bestMs: json.data.best }]);
+    rememberRecentPlay(score, score.uid);
+    removePendingScore(score);
+    return json.data;
   } catch {
     return null;
+  }
+}
+
+export async function syncPendingScores(): Promise<void> {
+  for (const score of pendingScores()) {
+    if (score.uid !== scoreOwner() || !await syncScore(score)) break;
   }
 }

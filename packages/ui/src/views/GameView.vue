@@ -15,7 +15,9 @@ import {
 } from "lucide-vue-next";
 import {
   MAX_LEVEL,
+  TIMED_FROM_LEVEL,
   buildLevel,
+  isValidScoreTime,
   layoutUnlockAfter,
   levelBand,
   randomSeed,
@@ -25,9 +27,11 @@ import {
 } from "../game/levels";
 import {
   bestTime,
-  loadProgress,
+  enqueueScore,
+  hasSeenTimedWarmup,
+  markTimedWarmupSeen,
+  type PendingScore,
   markLayoutUnlockSeen,
-  saveProgress,
   saveRecord,
   seenLayoutUnlocks,
   type GameSettings
@@ -43,19 +47,19 @@ import {
   playTick,
   unlockAudio
 } from "../game/sound";
-import { fetchLevelBoard, submitRecord } from "../game/api";
+import { fetchLevelBoard, syncScore, type ScoreSyncStatus } from "../game/api";
 import CompleteDialog from "../components/CompleteDialog.vue";
 import FailDialog from "../components/FailDialog.vue";
 import BoardRenderer from "../components/BoardRenderer.vue";
 import EffectsCanvas from "../components/EffectsCanvas.vue";
 import LayoutUnlockDialog from "../components/LayoutUnlockDialog.vue";
 import CopyLinkDialog from "../components/CopyLinkDialog.vue";
+import ConfirmDialog from "../components/ConfirmDialog.vue";
 
 const props = defineProps<{
   level: number;
   seed: number | null;
   ruleset: Ruleset;
-  autoStart: boolean;
   returnToPrevious: boolean;
   externalPause: boolean;
   shareUrl: (level: number, seed: number | null, ruleset: Ruleset) => string;
@@ -64,7 +68,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "exit"): void;
   (e: "return"): void;
-  (e: "navigate", level: number, ruleset: Ruleset, seed: number | null, autoStart: boolean): void;
+  (e: "navigate", level: number, ruleset: Ruleset, seed: number | null): void;
   (e: "seed-change", seed: number): void;
   (e: "activity-change", active: boolean): void;
 }>();
@@ -89,6 +93,8 @@ const isLevelBest = ref(false);
 const wrongId = ref<string | null>(null);
 const shared = ref(false);
 const unlockOpen = ref(false);
+const pendingReset = ref<"restart" | "shuffle" | null>(null);
+const boardShell = ref<HTMLElement | null>(null);
 const shareFallbackUrl = ref<string | null>(null);
 const shareButton = ref<HTMLButtonElement | null>(null);
 const effectsLayer = ref<InstanceType<typeof EffectsCanvas> | null>(null);
@@ -100,13 +106,44 @@ let tapSoundFrame: number | null = null;
 let lastTickSecond = -1;
 
 const best = ref<number | null>(bestTime(props.level, props.ruleset));
-const timeLimit = spec.value.timeLimitMs;
+const warmupTargets = 5;
+const warmup = ref<"offer" | "playing" | "finished" | null>(
+  props.ruleset === "v3" && props.level === TIMED_FROM_LEVEL && best.value === null && !hasSeenTimedWarmup() ? "offer" : null
+);
+const practicing = computed(() => warmup.value === "playing");
+const startButton = ref<HTMLButtonElement | null>(null);
+let currentResult: PendingScore | null = null;
+let resultPersisted = false;
+const syncStatus = ref<ScoreSyncStatus>("sending");
 
-const total = computed(() => spec.value.targetCount);
+async function retryResult() {
+  const score = currentResult;
+  if (!score || syncStatus.value === "synced") return;
+  syncStatus.value = "sending";
+  const res = await syncScore(score);
+  if (score !== currentResult) return;
+  if (res === "rejected") {
+    syncStatus.value = "rejected";
+    currentResult = null;
+    return;
+  }
+  if (!res) {
+    syncStatus.value = resultPersisted ? "pending" : "unsaved";
+    return;
+  }
+  syncStatus.value = "synced";
+  isNewBest.value = res.isNewBest;
+  best.value = res.best;
+  levelBest.value = res.levelBest;
+  isLevelBest.value = res.isLevelBest;
+}
+const timeLimit = computed(() => practicing.value ? null : spec.value.timeLimitMs);
+
+const total = computed(() => practicing.value ? warmupTargets : spec.value.targetCount);
 const shapeLabel = computed(() => shapeName(spec.value.shape));
 const progressRatio = computed(() => ((target.value - 1) / total.value) * 100);
 
-const remaining = computed(() => (timeLimit === null ? null : Math.max(0, timeLimit - elapsed.value)));
+const remaining = computed(() => timeLimit.value === null ? null : Math.max(0, timeLimit.value - elapsed.value));
 const timeCritical = computed(() => remaining.value !== null && remaining.value <= 10000 && started.value && !finished.value && !failed.value);
 
 /** 就绪态：未开始、未结束、未失败时遮罩盖住棋盘，点击开始才计时 */
@@ -116,8 +153,8 @@ const ready = computed(() => !started.value && !finished.value && !failed.value)
 
 function tick() {
   elapsed.value = accumulated + (performance.now() - startedAt);
-  if (timeLimit !== null && !finished.value && !failed.value) {
-    const remainMs = timeLimit - elapsed.value;
+  if (timeLimit.value !== null && !finished.value && !failed.value) {
+    const remainMs = timeLimit.value - elapsed.value;
     if (remainMs > 0 && remainMs <= 5000) {
       const second = Math.ceil(remainMs / 1000);
       if (second !== lastTickSecond) {
@@ -125,7 +162,7 @@ function tick() {
         safeSound(playTick);
       }
     }
-    if (elapsed.value >= timeLimit) {
+    if (elapsed.value >= timeLimit.value) {
       fail();
     }
   }
@@ -147,10 +184,15 @@ function startTimer() {
   timer = window.setInterval(tick, 100);
 }
 
-function begin() {
+function begin(event?: Event, practice = false) {
   if (started.value) return;
+  if (warmup.value === "offer") markTimedWarmupSeen();
+  warmup.value = practice ? "playing" : null;
   // 先开放棋盘输入，音频初始化不能阻塞开始状态。
   startTimer();
+  if (event instanceof MouseEvent && event.detail === 0) {
+    void nextTick(() => boardShell.value?.querySelector<HTMLElement | SVGElement>(".cell, .vector-cell")?.focus());
+  }
   if (settings.sound) unlockAudio();
   if (settings.sound) safeSound(playStart);
 }
@@ -210,7 +252,7 @@ function markWrong(cell: CellSpec, point: { x: number; y: number }) {
 
 function tapCell(cell: CellSpec, point: { x: number; y: number }) {
   if (!started.value || paused.value || finished.value || failed.value) return;
-  if (timeLimit !== null && accumulated + (performance.now() - startedAt) >= timeLimit) {
+  if (timeLimit.value !== null && accumulated + (performance.now() - startedAt) >= timeLimit.value) {
     tick();
     return;
   }
@@ -229,7 +271,8 @@ function tapCell(cell: CellSpec, point: { x: number; y: number }) {
       effectsLayer.value?.combo(point.x, point.y, `连击 x${streak.value}`);
     }
     if (target.value > total.value) {
-      finish();
+      if (practicing.value) endWarmup(true);
+      else finish();
     }
   } else {
     // 点大了或回头点已完成的数字，都算作失误并给出反馈
@@ -248,24 +291,21 @@ function finish() {
 
   const ms = Math.round(elapsed.value);
   isLevelBest.value = false;
+  if (!isValidScoreTime(ms)) {
+    isNewBest.value = false;
+    syncStatus.value = "rejected";
+    return;
+  }
   // 本地先记录保证界面即时反馈，同时上报服务器（排行榜与个人档案）
   const localBest = saveRecord(props.level, ms, props.ruleset);
   isNewBest.value = localBest;
   best.value = bestTime(props.level, props.ruleset);
 
-  void submitRecord({ level: props.level, ms, errors: errors.value, seed: currentSeed.value }).then((res) => {
-    if (res) {
-      isNewBest.value = res.isNewBest;
-      best.value = res.best;
-      levelBest.value = res.levelBest;
-      isLevelBest.value = res.isLevelBest;
-    }
-  });
-
-  // 通关后推进进度（只前进，不回退）
-  if (props.level > loadProgress(props.ruleset)) {
-    saveProgress(props.level, props.ruleset);
-  }
+  const queued = enqueueScore({ level: props.level, ms, errors: errors.value, seed: currentSeed.value });
+  currentResult = queued.score;
+  resultPersisted = queued.persisted;
+  syncStatus.value = "sending";
+  void retryResult();
 }
 
 function fail() {
@@ -297,6 +337,7 @@ function togglePause() {
 }
 
 function resetState() {
+  currentResult = null;
   stopTimer();
   cancelTapSound();
   target.value = 1;
@@ -315,23 +356,40 @@ function resetState() {
   lastTickSecond = -1;
 }
 
-/** 重新开始：方案不变，只清零进度 */
-function restart() {
+function endWarmup(completed: boolean) {
   resetState();
+  warmup.value = completed ? "finished" : null;
+  void nextTick(() => startButton.value?.focus({ preventScroll: true }));
 }
 
 /** 重新排版：换一套排布与配色（新种子），并同步到地址栏便于分享 */
 function refreshLayout() {
+  if (warmup.value === "finished") warmup.value = null;
   currentSeed.value = randomSeed();
   spec.value = buildLevel(props.level, currentSeed.value, props.ruleset);
   resetState();
   emit("seed-change", currentSeed.value);
 }
 
+function requestReset(action: "shuffle" | "restart") {
+  pendingReset.value = action;
+  if (!started.value || finished.value || failed.value) {
+    confirmReset();
+    return;
+  }
+  pauseGame();
+}
+
+function confirmReset() {
+  if (pendingReset.value === "shuffle") refreshLayout();
+  else resetState();
+  pendingReset.value = null;
+}
+
 async function share() {
   const url = props.shareUrl(props.level, currentSeed.value, props.ruleset);
-  const distractorText = spec.value.distractorCount > 0 ? ` + ${spec.value.distractorCount} 个字母干扰` : "";
-  const text = `我在「舒尔特训练」第 ${props.level} 关（${shapeLabel.value}，${total.value} 个数字${distractorText}）等你挑战：${url}`;
+  const distractorText = spec.value.distractorCount > 0 ? ` + ${spec.value.distractorCount} 个干扰项` : "";
+  const text = `我在「舒尔特训练」第 ${props.level} 关（${shapeLabel.value}，${spec.value.targetCount} 个数字${distractorText}）等你挑战：${url}`;
   try {
     await navigator.clipboard.writeText(text);
     shared.value = true;
@@ -355,7 +413,7 @@ function nextLevel() {
       unlockOpen.value = true;
       return;
     }
-    emit("navigate", props.level + 1, props.ruleset, null, false);
+    emit("navigate", props.level + 1, props.ruleset, null);
   }
 }
 
@@ -363,7 +421,7 @@ function playUnlockedLayout() {
   const unlock = layoutUnlockAfter(props.level);
   if (!unlock) return;
   markLayoutUnlockSeen(unlock.level);
-  emit("navigate", unlock.level, props.ruleset, null, false);
+  emit("navigate", unlock.level, props.ruleset, null);
 }
 
 function deferUnlockedLayout() {
@@ -375,7 +433,7 @@ function deferUnlockedLayout() {
 function onKeydown(event: KeyboardEvent) {
   if (event.defaultPrevented) return;
   if (event.key === "Escape") {
-    if (finished.value || failed.value) return;
+    if (finished.value || failed.value || pendingReset.value || props.externalPause || shareFallbackUrl.value) return;
     togglePause();
   }
 }
@@ -399,21 +457,25 @@ onMounted(() => {
   // 进入对局页即开始加载音效资源，点击开始时只负责解锁与播放。
   if (settings.sound) preloadAudio();
   void fetchLevelBoard(props.level).then((data) => {
+    best.value = bestTime(props.level, props.ruleset) ?? best.value;
+    if (warmup.value === "offer" && best.value !== null) warmup.value = null;
     const fetchedBest = data?.entries[0]?.bestMs ?? null;
     if (fetchedBest !== null && (levelBest.value === null || fetchedBest < levelBest.value)) {
       levelBest.value = fetchedBest;
     }
   });
-  if (props.autoStart) begin();
   window.addEventListener("keydown", onKeydown);
   window.addEventListener("blur", onWindowBlur);
+  window.addEventListener("online", retryResult);
   document.addEventListener("visibilitychange", onVisibilityChange);
 });
 onBeforeUnmount(() => {
   stopTimer();
   cancelTapSound();
   window.removeEventListener("keydown", onKeydown);
+  currentResult = null;
   window.removeEventListener("blur", onWindowBlur);
+  window.removeEventListener("online", retryResult);
   document.removeEventListener("visibilitychange", onVisibilityChange);
 });
 </script>
@@ -428,9 +490,12 @@ onBeforeUnmount(() => {
         <div class="hud-title">
           <strong>第 {{ level }} 关 · {{ shapeLabel }}</strong>
           <small>
-            {{ levelBand(level) }} · {{ total }} 个数字
-            <template v-if="spec.distractorCount"> + {{ spec.distractorCount }} 干扰</template>
-            <template v-if="timeLimit !== null"> · 限时</template>
+            <template v-if="practicing">原盘热身 · 依次找到 1 到 {{ warmupTargets }}</template>
+            <template v-else>
+              {{ levelBand(level) }} · {{ total }} 个数字
+              <template v-if="spec.distractorCount"> + {{ spec.distractorCount }} 个干扰项</template>
+              <template v-if="timeLimit !== null"> · 限时</template>
+            </template>
           </small>
         </div>
       </div>
@@ -455,7 +520,8 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="hud-actions">
-        <button class="icon-btn" type="button" aria-label="重新排版" title="重新排版（换一套排布与配色）" @click="refreshLayout">
+        <button v-if="practicing" class="btn" type="button" @click="endWarmup(false)">结束热身</button>
+        <button v-else class="icon-btn" type="button" aria-label="重新排版" title="重新排版（换一套排布与配色）" @click="requestReset('shuffle')">
           <Shuffle :size="20" />
         </button>
         <button
@@ -470,12 +536,13 @@ onBeforeUnmount(() => {
           <Play v-else :size="20" fill="currentColor" />
         </button>
         <button
+          v-if="!practicing"
           class="icon-btn"
           type="button"
           :disabled="!started || finished || failed"
           aria-label="重新开始"
           title="重新开始"
-          @click="restart"
+          @click="requestReset('restart')"
         >
           <RotateCcw :size="20" />
         </button>
@@ -486,28 +553,29 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div class="progress-track" role="progressbar" :aria-valuenow="target - 1" :aria-valuemax="total">
+    <div class="progress-track" role="progressbar" aria-label="已完成的数字" :aria-valuenow="target - 1" :aria-valuemax="total">
       <div class="progress-fill" :style="{ width: `${progressRatio}%` }"></div>
     </div>
 
     <section class="board-wrap">
-      <div class="board-shell">
+      <div ref="boardShell" class="board-shell">
         <BoardRenderer
           :spec="spec"
-          :active="started"
+          :active="started && !finished && !failed"
           :paused="paused"
           :wrong-id="wrongId"
           @select="tapCell"
         />
         <div v-if="ready" class="ready-mask">
-          <p class="ready-title">第 {{ level }} 关 · {{ shapeLabel }}</p>
+          <p class="ready-title">{{ warmup === "finished" ? "热身完成" : `第 ${level} 关 · ${shapeLabel}` }}</p>
           <p v-if="timeLimit !== null" class="ready-limit"><Timer :size="13" />限时 {{ formatCountdown(timeLimit) }}</p>
-          <button type="button" class="start-btn" @touchstart.prevent="begin" @click="begin">
-            <Play :size="18" fill="currentColor" />开始
+          <button ref="startButton" type="button" class="start-btn" @touchstart.prevent="begin" @click="begin">
+            <Play :size="18" fill="currentColor" />{{ warmup === "offer" || warmup === "finished" ? "开始限时挑战" : "开始" }}
           </button>
+          <button v-if="warmup === 'offer'" type="button" class="btn" @click="begin($event, true)">先热身 · 找到 1 到 {{ warmupTargets }}</button>
           <p class="ready-hint">
-            按 1 到 {{ total }} 依次点按
-            <template v-if="spec.distractorCount">，忽略 {{ spec.distractorCount }} 个字母</template>
+            <template v-if="warmup === 'offer'">热身不限时，不计成绩。正式挑战使用同一棋盘。</template>
+            <template v-else>按 1 到 {{ total }} 依次点按<template v-if="spec.distractorCount">，跳过带字母的格子</template></template>
           </p>
         </div>
         <div v-if="paused" class="pause-mask">
@@ -523,16 +591,19 @@ onBeforeUnmount(() => {
       :level="level"
       :shape="spec.shape"
       :target-count="spec.targetCount"
+      :time-limit-ms="timeLimit"
       :time-ms="Math.round(elapsed)"
       :errors="errors"
       :best="best"
+      :sync-status="syncStatus"
+      @retry-sync="retryResult"
       :is-new-best="isNewBest"
       :level-best="levelBest"
       :is-level-best="isLevelBest"
       :has-next="level < MAX_LEVEL"
       :return-to-previous="returnToPrevious"
       @next="nextLevel"
-      @replay="restart"
+      @replay="resetState"
       @home="emit('return')"
     />
 
@@ -550,7 +621,7 @@ onBeforeUnmount(() => {
       :total="total"
       :time-ms="Math.round(elapsed)"
       :best="best"
-      @retry="restart"
+      @retry="resetState"
       @reshuffle="refreshLayout"
       @home="emit('exit')"
     />
@@ -559,6 +630,14 @@ onBeforeUnmount(() => {
       v-if="shareFallbackUrl"
       :url="shareFallbackUrl"
       @close="closeShareFallback"
+    />
+    <ConfirmDialog
+      v-if="pendingReset"
+      :title="pendingReset === 'shuffle' ? '换一套排版？' : '重新开始本关？'"
+      message="本局的计时、已找到的数字和失误次数将清零。"
+      :confirm-label="pendingReset === 'shuffle' ? '重新排版' : '重新开始'"
+      @confirm="confirmReset"
+      @cancel="pendingReset = null"
     />
   </main>
 </template>

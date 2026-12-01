@@ -1,246 +1,226 @@
 <script setup lang="ts">
-import { nextTick, onMounted, provide, reactive, ref } from "vue";
+import { defineAsyncComponent, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, watch } from "vue";
 import { CircleUserRound, Gamepad2, Settings, Trophy } from "lucide-vue-next";
 import HomeView from "./views/HomeView.vue";
 import GameView from "./views/GameView.vue";
 import LeaderboardView from "./views/LeaderboardView.vue";
 import ProfileView from "./views/ProfileView.vue";
 import PlayerProfileView from "./views/PlayerProfileView.vue";
+import LoginView from "./views/LoginView.vue";
+import AccountDialog from "./components/AccountDialog.vue";
 import SettingsDialog from "./components/SettingsDialog.vue";
 import AboutDialog from "./components/AboutDialog.vue";
 import ConfirmDialog from "./components/ConfirmDialog.vue";
-import { clampLevel, canonicalSeed, parseSeed, type Ruleset } from "./game/levels";
-import { clearAllData, loadSettings, saveSettings, type GameSettings, DEFAULT_SETTINGS } from "./game/storage";
-import { fetchSession } from "./game/api";
-import LoginView from "./views/LoginView.vue";
-import AccountDialog from "./components/AccountDialog.vue";
+import { clampLevel, parseSeed, type Ruleset } from "./game/levels";
+import { clearAllData, loadSettings, saveSettings, setScoreOwner, type GameSettings } from "./game/storage";
+import { fetchSession, syncPendingScores, type SessionInfo } from "./game/api";
 import { preloadAudio } from "./game/sound";
 import appIcon from "./assets/app-icon.png";
 
-type GameLocation = { level: number; seed: number | null; ruleset: Ruleset };
-type GameTarget = GameLocation & { autoStart: boolean };
+const FeedbackView = defineAsyncComponent(() => import("./views/FeedbackView.vue"));
 type MainTab = "home" | "leaderboard" | "me";
-type View = MainTab | "player" | "game";
-type LeaderboardState = { scope: "overall" | "level"; level: number };
+type Screen = { view: MainTab } | { view: "player"; uid: string } | { view: "feedback"; ticket?: string }
+  | { view: "game"; level: number; seed: number | null; ruleset: Ruleset };
+type Position = { index: number; from: Screen["view"] | null };
 
-const view = ref<View>("home");
-const target = ref<GameTarget>({ level: 1, seed: null, ruleset: "v3", autoStart: false });
-const username = ref<string | null>(null);
-const sessionReady = ref(false);
-const requiresLogin = ref(false);
-const accountOpen = ref(false);
-const isAdmin = ref(false);
-const authMode = ref<"local" | "fnos" | null>(null);
-const settingsOpen = ref(false);
-const aboutOpen = ref(false);
-const clearConfirmOpen = ref(false);
-const leaveConfirmOpen = ref(false);
-const homeScrollLevel = ref<number | null>(null);
-const gameInProgress = ref(false);
-const leaderboardState = reactive<LeaderboardState>({ scope: "overall", level: 1 });
-const gameReturn = ref<LeaderboardState | null>(null);
-const selectedPlayerUid = ref<string | null>(null);
-let pendingLeaveAction: (() => void) | null = null;
-let leaveReturnFocus: HTMLElement | null = null;
-
-const settings = reactive<GameSettings>({ ...DEFAULT_SETTINGS, ...loadSettings() });
-
-function updateSettings(patch: Partial<GameSettings>) {
-  Object.assign(settings, patch);
-  saveSettings({ ...settings });
-  if (typeof patch.sound === "boolean") preloadAudio();
-}
-
-function updateGameActivity(active: boolean) {
-  gameInProgress.value = active;
-}
-
-function openAbout() {
-  aboutOpen.value = true;
-}
-
-function openAccount() {
-  settingsOpen.value = false;
-  accountOpen.value = true;
-}
-
-function openClearConfirm() {
-  clearConfirmOpen.value = true;
-}
-
-function clearLocalData() {
-  clearAllData();
-  window.location.reload();
-}
-
-function reloadPage() {
-  window.location.reload();
-}
-
-provide("settings", settings);
-
-function openGame(
-  level: number,
-  ruleset: Ruleset = "v3",
-  seed: number | null = null,
-  autoStart = false
-) {
-  gameInProgress.value = false;
-  target.value = { level: clampLevel(level), seed, ruleset, autoStart };
-  view.value = "game";
-  syncUrl(target.value);
-}
-
-function openDefaultGame(level: number) {
-  gameReturn.value = null;
-  openGame(level);
-}
-
-function openLeaderboardGame(level: number) {
-  gameReturn.value = { ...leaderboardState };
-  openGame(level);
-}
-
-function updateLeaderboardState(scope: LeaderboardState["scope"], level: number) {
-  leaderboardState.scope = scope;
-  leaderboardState.level = level;
-}
-
-function openPlayer(uid: string) {
-  selectedPlayerUid.value = uid;
-  view.value = "player";
-  clearGameUrl();
-}
-
-function returnToLeaderboard() {
-  view.value = "leaderboard";
-  clearGameUrl();
-}
-
-function clearGameUrl() {
-  const url = new URL(window.location.href);
-  if (url.search) {
-    url.search = "";
-    window.history.replaceState(null, "", url.toString());
+function readScreen(): Screen {
+  const params = new URLSearchParams(location.search);
+  const level = Number(params.get("level"));
+  if (Number.isFinite(level) && level >= 1) {
+    return { view: "game", level: clampLevel(level), seed: parseSeed(params.get("s")), ruleset: "v3" };
   }
+  const page = params.get("view");
+  if (page === "feedback") return { view: page, ticket: params.get("ticket") || undefined };
+  if (page === "player" && params.get("uid")) return { view: page, uid: params.get("uid")! };
+  return { view: page === "leaderboard" || page === "me" ? page : "home" };
 }
 
-function performGoHome() {
-  gameInProgress.value = false;
-  gameReturn.value = null;
-  homeScrollLevel.value = null;
-  view.value = "home";
-  clearGameUrl();
-}
-
-function goHome() {
-  requestLeaveGame(performGoHome);
-}
-
-function returnHomeAtCurrentLevel() {
-  gameInProgress.value = false;
-  gameReturn.value = null;
-  homeScrollLevel.value = target.value.level;
-  view.value = "home";
-  clearGameUrl();
-}
-
-function returnFromGame() {
-  if (gameReturn.value) {
-    updateLeaderboardState(gameReturn.value.scope, gameReturn.value.level);
-    view.value = "leaderboard";
-    clearGameUrl();
-    gameReturn.value = null;
-    gameInProgress.value = false;
-    return;
-  }
-  returnHomeAtCurrentLevel();
-}
-
-function goTab(tab: MainTab) {
-  if (tab === "home") {
-    goHome();
-    return;
-  }
-  requestLeaveGame(() => {
-    gameInProgress.value = false;
-    gameReturn.value = null;
-    view.value = tab;
-    clearGameUrl();
-  });
-}
-
-function requestLeaveGame(action: () => void) {
-  if (view.value !== "game" || !gameInProgress.value) {
-    action();
-    return;
-  }
-  pendingLeaveAction = action;
-  leaveReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  leaveConfirmOpen.value = true;
-}
-
-async function cancelLeaveGame() {
-  leaveConfirmOpen.value = false;
-  pendingLeaveAction = null;
-  await nextTick();
-  leaveReturnFocus?.focus();
-  leaveReturnFocus = null;
-}
-
-function confirmLeaveGame() {
-  const action = pendingLeaveAction;
-  leaveConfirmOpen.value = false;
-  pendingLeaveAction = null;
-  leaveReturnFocus = null;
-  action?.();
-}
-
-function syncUrl(t: GameLocation) {
-  const url = new URL(window.location.href);
-  url.search = "";
-  url.searchParams.set("level", String(t.level));
-  // 默认方案不携带种子，保持链接干净；重新排版后的自定义方案带上种子
-  if (t.seed !== null && t.seed !== canonicalSeed(t.level, t.ruleset)) {
-    url.searchParams.set("s", String(t.seed));
-  }
-  window.history.replaceState(null, "", url.toString());
-}
-
-function shareUrl(level: number, seed: number | null, ruleset: Ruleset): string {
-  const url = new URL(window.location.href);
-  url.search = "";
-  url.searchParams.set("level", String(level));
-  if (seed !== null && seed !== canonicalSeed(level, ruleset)) {
-    url.searchParams.set("s", String(seed));
+function screenUrl(screen: Screen) {
+  const url = new URL(location.href);
+  for (const name of ["view", "level", "s", "uid", "ticket"]) url.searchParams.delete(name);
+  if (screen.view === "game") {
+    url.searchParams.set("level", String(screen.level));
+    if (screen.seed !== null) url.searchParams.set("s", String(screen.seed));
+  } else if (screen.view !== "home") {
+    url.searchParams.set("view", screen.view);
+    if (screen.view === "player") url.searchParams.set("uid", screen.uid);
+    if (screen.view === "feedback" && screen.ticket) url.searchParams.set("ticket", screen.ticket);
   }
   return url.toString();
 }
 
-onMounted(async () => {
-  // 分享链接直达：?level=12 或 ?level=12&s=12345
-  const params = new URLSearchParams(window.location.search);
-  const levelParam = Number(params.get("level"));
-  if (Number.isFinite(levelParam) && levelParam >= 1) {
-    target.value = { level: clampLevel(levelParam), seed: parseSeed(params.get("s")), ruleset: "v3", autoStart: false };
-    view.value = "game";
-    syncUrl(target.value);
-  }
+const screen = shallowRef<Screen>(readScreen());
+const session = ref<SessionInfo | null>(null);
+const sessionLoading = ref(true);
+const loginRequired = ref(false);
+const loginNotice = ref("");
+const settingsOpen = ref(false);
+const accountOpen = ref(false);
+const aboutOpen = ref(false);
+const clearConfirmOpen = ref(false);
+const homeScrollLevel = ref<number | null>(null);
+const gameInProgress = ref(false);
+const leaveAction = shallowRef<(() => void) | null>(null);
+const leaderboardState = reactive({ scope: "overall" as "overall" | "level", level: 1 });
+const settings = reactive<GameSettings>(loadSettings());
+provide("settings", settings);
 
-  const session = await fetchSession();
-  username.value = session?.username ?? null;
-  authMode.value = session?.authMode ?? null;
-  requiresLogin.value = Boolean(session?.authMode === "local" && !session.authenticated);
-  isAdmin.value = Boolean(session?.isAdmin);
-  sessionReady.value = true;
+function updateSettings(patch: Partial<GameSettings>) {
+  Object.assign(settings, patch);
+  saveSettings({ ...settings });
+  if (patch.sound) preloadAudio();
+}
+
+let position: Position = history.state?.schulte ?? { index: 0, from: null };
+function navigate(to: Screen, replace = false) {
+  if (!replace && screenUrl(to) === location.href) return;
+  if (!replace) position = { index: position.index + 1, from: screen.value.view };
+  history[replace ? "replaceState" : "pushState"]({ schulte: position }, "", screenUrl(to));
+  applyScreen(to);
+}
+function applyScreen(to: Screen) {
+  gameInProgress.value = false;
+  settingsOpen.value = accountOpen.value = aboutOpen.value = clearConfirmOpen.value = false;
+  leaveAction.value = null;
+  screen.value = to;
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+function openGame(level: number, ruleset: Ruleset = "v3", seed: number | null = null) {
+  navigate({ view: "game", level: clampLevel(level), seed, ruleset }, screen.value.view === "game");
+}
+function updateSeed(seed: number) {
+  if (screen.value.view !== "game") return;
+  // The board already owns this arrangement. Only the shareable URL changes.
+  history.replaceState({ schulte: position }, "", screenUrl({ ...screen.value, seed }));
+}
+function shareUrl(level: number, seed: number | null, ruleset: Ruleset) {
+  return screenUrl({ view: "game", level, seed, ruleset });
+}
+function requestLeave(action: () => void) {
+  if (gameInProgress.value) leaveAction.value = action;
+  else action();
+}
+function confirmLeave() {
+  const action = leaveAction.value;
+  leaveAction.value = null;
+  gameInProgress.value = false;
+  action?.();
+}
+function goTab(tab: MainTab) {
+  requestLeave(() => {
+    homeScrollLevel.value = null;
+    navigate({ view: tab });
+  });
+}
+function returnTo(tab: MainTab) {
+  requestLeave(() => {
+    if (screen.value.view === "game") homeScrollLevel.value = screen.value.level;
+    if (position.from === tab) history.back();
+    else navigate({ view: tab }, true);
+  });
+}
+function returnToFeedbackList() {
+  if (position.from === "feedback") history.back();
+  else navigate({ view: "feedback" }, true);
+}
+function returnFromGame() {
+  returnTo(position.from === "leaderboard" || position.from === "me" ? position.from : "home");
+}
+
+// popstate has already moved the history cursor. Restore the active game before
+// asking, so cancelling and browser Forward both keep their original entries.
+let pendingHistoryDelta: number | null = null;
+function onHistory(event: PopStateEvent) {
+  const next = event.state?.schulte as Position | undefined;
+  if (!next) return;
+  if (pendingHistoryDelta !== null) {
+    if (next.index !== position.index) {
+      history.go(position.index - next.index);
+    } else {
+      const delta = pendingHistoryDelta;
+      pendingHistoryDelta = null;
+      leaveAction.value = () => history.go(delta);
+    }
+    return;
+  }
+  const delta = next.index - position.index;
+  if (gameInProgress.value && delta) {
+    pendingHistoryDelta = delta;
+    history.go(-delta);
+    return;
+  }
+  if (screen.value.view === "game") homeScrollLevel.value = screen.value.level;
+  position = next;
+  applyScreen(readScreen());
+}
+function onUnload(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = "";
+}
+watch(gameInProgress, active => {
+  if (active) window.addEventListener("beforeunload", onUnload);
+  else window.removeEventListener("beforeunload", onUnload);
+}, { flush: "sync" });
+
+async function loadSession() {
+  sessionLoading.value = true;
+  session.value = await fetchSession();
+  const current = session.value;
+  loginRequired.value = current?.authMode === "local" && (!current.authenticated || !!current.mustChangePassword);
+  setScoreOwner(current && !loginRequired.value ? current.uid ?? (current.authMode === "fnos" ? "local-guest" : null) : null);
+  sessionLoading.value = false;
+  if (current && !loginRequired.value) {
+    loginNotice.value = "";
+    void syncPendingScores();
+  }
+}
+function returnToLogin(passwordChanged = false) {
+  setScoreOwner(null);
+  navigate({ view: "home" }, true);
+  if (session.value) session.value = { ...session.value, authenticated: false, isAdmin: false, mustChangePassword: false };
+  loginNotice.value = passwordChanged ? "密码已更新，请使用新密码登录" : "";
+  loginRequired.value = true;
+}
+function onOnline() {
+  if (!session.value) void loadSession();
+  else if (!loginRequired.value) void syncPendingScores();
+}
+function clearLocalData() {
+  clearAllData();
+  location.reload();
+}
+onMounted(() => {
+  if (!history.state?.schulte) {
+    const initial = screen.value;
+    // A shared game also has an in-app destination for Back on its first visit.
+    if (initial.view === "game") {
+      navigate({ view: "home" }, true);
+      navigate(initial);
+    } else navigate(initial, true);
+  }
+  window.addEventListener("popstate", onHistory);
+  window.addEventListener("online", onOnline);
+  void loadSession();
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("popstate", onHistory);
+  window.removeEventListener("online", onOnline);
+  window.removeEventListener("beforeunload", onUnload);
 });
 </script>
 
 <template>
-  <LoginView v-if="sessionReady && requiresLogin" @success="reloadPage" />
-  <div v-else-if="sessionReady" class="app-shell">
+  <main v-if="sessionLoading || !session" class="login-page">
+    <div class="login-card" role="status">
+      <h1>舒尔特训练</h1>
+      <p class="login-intro">{{ sessionLoading ? "正在加载训练档案…" : "暂时无法确认当前账号，请检查连接后重试。" }}</p>
+      <button v-if="!sessionLoading" type="button" class="btn primary" @click="loadSession">重新连接</button>
+    </div>
+  </main>
+  <LoginView v-else-if="loginRequired" :initial-username="session.username" :must-change="!!session.mustChangePassword" :notice="loginNotice" @success="loadSession" />
+  <div v-else class="app-shell">
     <header class="topbar">
-      <button class="brand" type="button" @click="goHome">
+      <button class="brand" type="button" @click="goTab('home')">
         <img class="brand-mark" :src="appIcon" alt="舒尔特训练" width="34" height="34" />
         <span class="brand-text">
           <strong>舒尔特训练</strong>
@@ -248,13 +228,13 @@ onMounted(async () => {
       </button>
       <div class="topbar-right">
         <nav class="main-nav" aria-label="主导航">
-          <button type="button" :class="{ active: view === 'home' || view === 'game' }" @click="goTab('home')">
+          <button type="button" :class="{ active: screen.view === 'home' || screen.view === 'game' }" @click="goTab('home')">
             <Gamepad2 :size="16" /><span>游戏</span>
           </button>
-          <button type="button" :class="{ active: view === 'leaderboard' || view === 'player' }" @click="goTab('leaderboard')">
+          <button type="button" :class="{ active: screen.view === 'leaderboard' || screen.view === 'player' }" @click="goTab('leaderboard')">
             <Trophy :size="16" /><span>排行榜</span>
           </button>
-          <button type="button" :class="{ active: view === 'me' }" @click="goTab('me')">
+          <button type="button" :class="{ active: screen.view === 'me' || screen.view === 'feedback' }" @click="goTab('me')">
             <CircleUserRound :size="16" /><span>我的</span>
           </button>
         </nav>
@@ -264,70 +244,76 @@ onMounted(async () => {
       </div>
     </header>
 
-    <HomeView v-if="view === 'home'" :scroll-to-level="homeScrollLevel" @start="openDefaultGame" />
+    <HomeView v-if="screen.view === 'home'" :scroll-to-level="homeScrollLevel" @start="openGame" />
     <LeaderboardView
-      v-else-if="view === 'leaderboard'"
+      v-else-if="screen.view === 'leaderboard'"
       :initial-scope="leaderboardState.scope"
       :initial-level="leaderboardState.level"
-      @play="openLeaderboardGame"
-      @player="openPlayer"
-      @state-change="updateLeaderboardState"
+      @play="openGame"
+      @player="uid => navigate({ view: 'player', uid })"
+      @state-change="(scope, level) => Object.assign(leaderboardState, { scope, level })"
     />
-    <ProfileView v-else-if="view === 'me'" @play="openDefaultGame" />
+    <ProfileView v-else-if="screen.view === 'me'" @play="openGame" @feedback="navigate({ view: 'feedback' })" />
     <PlayerProfileView
-      v-else-if="view === 'player' && selectedPlayerUid"
-      :key="selectedPlayerUid"
-      :uid="selectedPlayerUid"
-      @back="returnToLeaderboard"
+      v-else-if="screen.view === 'player'"
+      :key="screen.uid"
+      :uid="screen.uid"
+      @back="returnTo('leaderboard')"
+    />
+    <FeedbackView
+      v-else-if="screen.view === 'feedback'"
+      :ticket-number="screen.ticket"
+      @ticket="ticket => navigate({ view: 'feedback', ticket })"
+      @list="returnToFeedbackList"
+      @back="returnTo('me')"
     />
     <GameView
-      v-else
-      :key="`${target.ruleset}:${target.level}:${target.seed ?? 'canon'}`"
-      :level="target.level"
-      :seed="target.seed"
-      :ruleset="target.ruleset"
-      :auto-start="target.autoStart"
-      :return-to-previous="gameReturn !== null"
-      :external-pause="settingsOpen || leaveConfirmOpen"
+      v-else-if="screen.view === 'game'"
+      :key="`${screen.ruleset}:${screen.level}:${screen.seed ?? 'canon'}`"
+      :level="screen.level"
+      :seed="screen.seed"
+      :ruleset="screen.ruleset"
+      :return-to-previous="position.from === 'leaderboard' || position.from === 'me'"
+      :external-pause="settingsOpen || !!leaveAction"
       :share-url="shareUrl"
-      @exit="goHome"
+      @exit="returnFromGame"
       @return="returnFromGame"
       @navigate="openGame"
-      @activity-change="updateGameActivity"
-      @seed-change="(s) => syncUrl({ level: target.level, seed: s, ruleset: target.ruleset })"
+      @activity-change="active => gameInProgress = active"
+      @seed-change="updateSeed"
     />
 
     <SettingsDialog
       v-if="settingsOpen"
       :settings="settings"
-      :inactive="aboutOpen || clearConfirmOpen"
-      :local-account="authMode === 'local'"
-      :username="username"
+      :inactive="aboutOpen || clearConfirmOpen || accountOpen"
+      :local-account="session.authMode === 'local'"
+      :username="session.username"
       @update="updateSettings"
-      @about="openAbout"
-      @account="openAccount"
-      @clear="openClearConfirm"
+      @about="aboutOpen = true"
+      @account="accountOpen = true"
+      @clear="clearConfirmOpen = true"
       @close="settingsOpen = false"
     />
     <AboutDialog v-if="aboutOpen" @close="aboutOpen = false" />
-    <AccountDialog v-if="accountOpen" :is-admin="isAdmin" @close="accountOpen = false" @logout="reloadPage" />
+    <AccountDialog v-if="accountOpen" :is-admin="session.isAdmin" :username="session.username" @close="accountOpen = false" @logout="returnToLogin" />
     <ConfirmDialog
       v-if="clearConfirmOpen"
       title="清理本机缓存？"
-      message="本机保存的成绩、进度与解锁记录将被清除，服务器数据不会受到影响。"
+      message="将清除当前账号在此设备的成绩缓存、进度与解锁提示。待同步成绩会保留，服务器记录不受影响。"
       confirm-label="清理"
       danger
       @confirm="clearLocalData"
       @cancel="clearConfirmOpen = false"
     />
     <ConfirmDialog
-      v-if="leaveConfirmOpen"
+      v-if="leaveAction"
       title="离开当前对局？"
       message="本局尚未完成，离开后当前进度不会保存。"
       confirm-label="离开"
       danger
-      @confirm="confirmLeaveGame"
-      @cancel="cancelLeaveGame"
+      @confirm="confirmLeave"
+      @cancel="leaveAction = null"
     />
   </div>
 </template>

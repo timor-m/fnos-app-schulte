@@ -7,7 +7,6 @@ const emit = defineEmits<{
   (event: "close"): void;
 }>();
 
-const dialogPanel = ref<HTMLElement | null>(null);
 const linkInput = ref<HTMLInputElement | null>(null);
 const copied = ref(false);
 
@@ -25,29 +24,6 @@ async function copyLink() {
   }
 }
 
-function handleKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape") {
-    event.preventDefault();
-    event.stopPropagation();
-    emit("close");
-    return;
-  }
-  if (event.key !== "Tab") return;
-  const controls = [
-    ...(dialogPanel.value?.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)") ?? [])
-  ];
-  if (controls.length === 0) return;
-  const first = controls[0];
-  const last = controls[controls.length - 1];
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault();
-    first.focus();
-  }
-}
-
 onMounted(async () => {
   await nextTick();
   selectLink();
@@ -55,15 +31,15 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div
+  <dialog v-dialog-focus
     class="dialog-backdrop modal-front"
     role="dialog"
     aria-modal="true"
     aria-labelledby="copy-link-title"
     @click.self="emit('close')"
-    @keydown="handleKeydown"
+    @cancel.prevent="emit('close')"
   >
-    <div ref="dialogPanel" class="dialog copy-link-dialog">
+    <div class="dialog copy-link-dialog">
       <div class="dialog-head">
         <h2 id="copy-link-title">分享链接</h2>
         <button class="icon-btn" type="button" aria-label="关闭" @click="emit('close')">
@@ -87,5 +63,5 @@ onMounted(async () => {
         </button>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>

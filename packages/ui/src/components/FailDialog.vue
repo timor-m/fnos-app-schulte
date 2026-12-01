@@ -18,7 +18,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="dialog-backdrop" role="dialog" aria-modal="true" aria-label="挑战失败">
+  <dialog v-dialog-focus class="dialog-backdrop" role="dialog" aria-modal="true" aria-label="挑战失败">
     <div class="dialog dialog-fail">
       <p class="dialog-eyebrow fail"><TimerOff :size="15" />时间到</p>
       <h2>第 {{ level }} 关 · 差一点点</h2>
@@ -48,5 +48,5 @@ const emit = defineEmits<{
         <button type="button" class="btn" @click="emit('home')"><Home :size="16" />返回主页</button>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>

@@ -5,11 +5,12 @@ export default defineEventHandler((event) => {
   const startedAt = Date.now();
   const url = getRequestURL(event);
 
-  event.node.res.on("finish", () => {
+  const response = event.node?.res;
+  response?.once("finish", () => {
     void writeLog("info", "request", {
       method: event.method,
       path: url.pathname,
-      statusCode: event.node.res.statusCode,
+      statusCode: response.statusCode,
       durationMs: Date.now() - startedAt
     });
   });

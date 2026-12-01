@@ -23,6 +23,11 @@ export function initializeSchema(database: DatabaseSync): void {
   database.exec(`
     PRAGMA journal_mode = WAL;
 
+    CREATE TABLE IF NOT EXISTS feedback_installation (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      client_id TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS users (
       uid TEXT PRIMARY KEY,
       username TEXT NOT NULL,
@@ -74,7 +79,15 @@ export function initializeSchema(database: DatabaseSync): void {
     database.exec("ALTER TABLE plays ADD COLUMN ruleset TEXT NOT NULL DEFAULT 'v2'");
   }
 
+  if (!playColumns.some((column) => column.name === "submission_id")) {
+    database.exec("ALTER TABLE plays ADD COLUMN submission_id TEXT");
+  }
+  if (!playColumns.some((column) => column.name === "was_new_best")) {
+    database.exec("ALTER TABLE plays ADD COLUMN was_new_best INTEGER");
+  }
+
   database.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_plays_submission ON plays(uid, submission_id);
     CREATE INDEX IF NOT EXISTS idx_plays_ruleset_uid ON plays(ruleset, uid, played_at DESC);
     CREATE INDEX IF NOT EXISTS idx_plays_ruleset_level ON plays(ruleset, level, ms);
 

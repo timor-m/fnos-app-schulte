@@ -2,7 +2,7 @@ import { defineEventHandler, getQuery, setResponseStatus } from "h3";
 import { fail, ok } from "../../utils/api-response";
 import { getIdentity } from "../../utils/identity";
 import { getDb } from "../../services/db";
-import { mergedOverallRankForUser, mergedRecordsForUser } from "../../services/scores";
+import { mergedOverallRankForUser, mergedRecordsForUser, recentPlays } from "../../services/scores";
 import { LEVEL_BANDS } from "../../../shared/levels";
 
 const RECENT_PLAYS_PAGE_SIZE = 15;
@@ -47,23 +47,7 @@ export default defineEventHandler((event) => {
     return { ...band, done, total: band.to - band.from + 1 };
   });
 
-  const recentRows = db
-    .prepare(
-      `SELECT id, level, ms, errors, played_at AS playedAt
-       FROM plays
-       WHERE uid = ?
-       ORDER BY id DESC
-       LIMIT ?`
-    )
-    .all(uid, RECENT_PLAYS_PAGE_SIZE + 1) as Array<{
-    id: number;
-    level: number;
-    ms: number;
-    errors: number;
-    playedAt: number;
-  }>;
-  const hasMorePlays = recentRows.length > RECENT_PLAYS_PAGE_SIZE;
-  const recentPlays = recentRows.slice(0, RECENT_PLAYS_PAGE_SIZE);
+  const recent = recentPlays(db, uid, RECENT_PLAYS_PAGE_SIZE);
 
   return ok({
     user: {
@@ -81,7 +65,7 @@ export default defineEventHandler((event) => {
     },
     records,
     bands,
-    recentPlays,
-    playsCursor: hasMorePlays ? recentPlays[recentPlays.length - 1].id : null
+    recentPlays: recent.plays,
+    playsCursor: recent.nextCursor
   });
 });

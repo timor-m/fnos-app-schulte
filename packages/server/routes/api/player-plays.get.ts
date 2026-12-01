@@ -2,6 +2,8 @@ import { defineEventHandler, getQuery, setResponseStatus } from "h3";
 import { fail, ok } from "../../utils/api-response";
 import { getDb } from "../../services/db";
 
+import { recentPlays } from "../../services/scores";
+
 const DEFAULT_PAGE_SIZE = 15;
 const MAX_PAGE_SIZE = 50;
 
@@ -27,22 +29,5 @@ export default defineEventHandler((event) => {
     return fail("玩家不存在");
   }
 
-  const rows = db
-    .prepare(
-      "SELECT id, level, ms, errors, played_at AS playedAt FROM plays WHERE uid = ? AND id < ? ORDER BY id DESC LIMIT ?"
-    )
-    .all(uid, cursor, limit + 1) as Array<{
-    id: number;
-    level: number;
-    ms: number;
-    errors: number;
-    playedAt: number;
-  }>;
-  const hasMore = rows.length > limit;
-  const plays = rows.slice(0, limit);
-
-  return ok({
-    plays,
-    nextCursor: hasMore ? plays[plays.length - 1].id : null
-  });
+  return ok(recentPlays(db, uid, limit, cursor));
 });

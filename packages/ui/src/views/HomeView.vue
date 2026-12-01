@@ -5,22 +5,20 @@ import {
   LEVEL_BANDS,
   MAX_LEVEL,
   SEQUENTIAL_FROM_LEVEL,
-  firstPlayableLevel,
   isLevelUnlocked,
   levelBand,
   levelProfileForLevel,
-  shapeName,
-  timeLimitForLevel
+  shapeName
 } from "../game/levels";
 import {
-  bestTime,
-  completedCount,
+  completedLevels,
+  loadRecords,
   highestUnseenLayoutUnlock,
-  loadProgress,
-  markLayoutUnlockSeen
+  markLayoutUnlockSeen,
+  nextTrainingLevel
 } from "../game/storage";
-import { formatElapsed, starsFor } from "../game/format";
-import { fetchMe } from "../game/api";
+import { formatElapsed, rateTime } from "../game/format";
+import { fetchMe, syncPendingScores } from "../game/api";
 import LayoutUnlockDialog from "../components/LayoutUnlockDialog.vue";
 import ShapeIcon from "../components/ShapeIcon.vue";
 import type { LayoutUnlock } from "../game/levels";
@@ -33,9 +31,10 @@ const emit = defineEmits<{
   (e: "start", level: number): void;
 }>();
 
-const progress = ref(0);
-const doneCount = ref(0);
-const serverBests = ref<Map<number, number>>(new Map());
+const bests = ref(loadRecords());
+const doneLevels = computed(() => completedLevels(bests.value));
+const progress = computed(() => Math.max(0, ...doneLevels.value));
+const doneCount = computed(() => doneLevels.value.size);
 const fastestLevels = ref<Set<number>>(new Set());
 const missedUnlock = ref<LayoutUnlock | null>(null);
 const refreshing = ref(false);
@@ -47,20 +46,17 @@ async function refreshLevels(showStatus = false) {
   refreshing.value = true;
   if (refreshStatusTimer !== null) window.clearTimeout(refreshStatusTimer);
   if (showStatus) refreshStatus.value = "loading";
-  progress.value = loadProgress();
-  doneCount.value = completedCount();
+  bests.value = loadRecords();
   let succeeded = false;
   try {
-    // 服务器成绩优先（同账号多设备同步），失败时保留本机记录。
+    if (showStatus) await syncPendingScores();
     const me = await fetchMe();
     if (me) {
       succeeded = true;
-      serverBests.value = new Map(me.records.map((r) => [r.level, r.bestMs]));
+      bests.value = loadRecords();
       fastestLevels.value = new Set(me.records.filter((r) => r.isFastest).map((r) => r.level));
-      doneCount.value = me.summary.completed;
-      progress.value = Math.max(progress.value, ...me.records.map((r) => r.level), 0);
     }
-    missedUnlock.value = highestUnseenLayoutUnlock(progress.value);
+    missedUnlock.value = highestUnseenLayoutUnlock(doneLevels.value);
   } finally {
     refreshing.value = false;
     if (showStatus) {
@@ -83,32 +79,24 @@ onMounted(async () => {
   });
 });
 
-/** 已通关关卡集合：服务器成绩优先，本机记录兜底 */
-const doneLevels = computed(() => {
-  const set = new Set<number>(serverBests.value.keys());
-  for (let level = 1; level <= MAX_LEVEL; level += 1) {
-    if (bestTime(level) !== null) set.add(level);
-  }
-  return set;
-});
-
-const nextLevel = computed(() => firstPlayableLevel(doneLevels.value));
+const nextLevel = computed(() => nextTrainingLevel(doneLevels.value));
 
 const levels = computed(() =>
   Array.from({ length: MAX_LEVEL }, (_, i) => {
     const level = i + 1;
-    const best = serverBests.value.get(level) ?? bestTime(level);
+    const best = bests.value[level] ?? null;
     const profile = levelProfileForLevel(level);
     const shape = profile.shape;
     return {
       level,
       targetCount: profile.targetCount,
       distractorCount: profile.distractorCount,
+      timeLimitMs: profile.timeLimitMs,
       band: levelBand(level),
       shape,
       shapeLabel: shapeName(shape),
       best,
-      stars: best !== null ? starsFor(best, profile.targetCount) : 0,
+      stars: best !== null ? rateTime(best, profile.targetCount, profile.timeLimitMs).stars : 0,
       isFastest: fastestLevels.value.has(level),
       done: best !== null,
       locked: !isLevelUnlocked(level, doneLevels.value)
@@ -240,13 +228,16 @@ onBeforeUnmount(() => {
             <Star :size="13" fill="currentColor" :stroke-width="0" aria-hidden="true" />
             <strong>{{ totalStars }}</strong> / {{ MAX_LEVEL * 3 }}
           </span>
-          <span class="dot" aria-hidden="true"></span>
-          <span>当前进度 <strong>第 {{ progress }} 关</strong></span>
+          <template v-if="progress">
+            <span class="dot" aria-hidden="true"></span>
+            <span>最高通关 <strong>第 {{ progress }} 关</strong></span>
+          </template>
         </div>
       </div>
-      <button class="continue-btn" type="button" @click="emit('start', nextLevel)">
-        <span class="continue-label"><Play :size="17" fill="currentColor" />{{ doneCount > 0 ? "继续训练" : "开始训练" }}</span>
-        <span class="continue-level">
+      <button class="continue-btn" type="button" :disabled="refreshing" :aria-busy="refreshing" @click="emit('start', nextLevel)">
+        <span class="continue-label"><Play :size="17" fill="currentColor" />{{ doneCount === MAX_LEVEL ? "再次挑战" : doneCount > 0 ? "继续训练" : "开始训练" }}</span>
+        <span v-if="refreshing" class="continue-level">正在读取训练进度…</span>
+        <span v-else class="continue-level">
           第 {{ nextLevel }} 关 · <ShapeIcon :shape="nextProfile.shape" :size="14" /> {{ nextProfile.targetCount }} 个数字
           <template v-if="nextProfile.distractorCount"> + {{ nextProfile.distractorCount }} 字母</template>
         </span>
@@ -292,7 +283,7 @@ onBeforeUnmount(() => {
           :class="{ done: item.done, current: item.level === nextLevel, locked: item.locked }"
           :aria-disabled="item.locked || undefined"
           :title="item.locked ? `通关第 ${item.level - 1} 关后解锁` : undefined"
-          :aria-label="item.locked ? `第 ${item.level} 关，未解锁` : `第 ${item.level} 关，${item.shapeLabel}，${item.targetCount} 个数字，${item.distractorCount} 个字母干扰`"
+          :aria-label="item.locked ? `第 ${item.level} 关，未解锁` : `第 ${item.level} 关，${item.shapeLabel}，${item.targetCount} 个数字，${item.distractorCount} 个干扰项${item.timeLimitMs ? '，限时' : ''}`"
           @click="onLevelTap(item)"
         >
           <span v-if="item.done" class="lc-stars" :aria-label="`${item.stars} 星`">
@@ -312,7 +303,7 @@ onBeforeUnmount(() => {
               <ShapeIcon :shape="item.shape" :size="13" class="lc-shape" />
             </span>
           </span>
-          <span class="lc-bottom">
+          <span class="lc-bottom" :class="{ 'lc-counts': !item.locked && !item.done }">
             <template v-if="item.locked">
               <Lock :size="11" />
             </template>
@@ -323,9 +314,9 @@ onBeforeUnmount(() => {
               </span>
             </template>
             <template v-else>
-              {{ item.targetCount }} 数字
-              <span v-if="item.distractorCount" class="lc-distractors">+{{ item.distractorCount }} 字母</span>
-              <Timer v-if="timeLimitForLevel(item.level)" :size="10" class="lc-timer" />
+              <span>{{ item.targetCount }} 数字</span>
+              <Timer v-if="item.timeLimitMs" :size="12" class="lc-timer" aria-hidden="true" />
+              <span v-if="item.distractorCount" class="lc-distractors">{{ item.distractorCount }} 干扰项</span>
             </template>
           </span>
         </button>

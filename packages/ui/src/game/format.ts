@@ -17,11 +17,12 @@ export function formatPace(ms: number, count: number): string {
   return `${(ms / count / 1000).toFixed(2)}s/格`;
 }
 
-/** 星级评定：按平均每格用时，1.0s/格以内三星，1.8s/格以内两星 */
-export function starsFor(timeMs: number, targetCount: number): number {
-  if (targetCount <= 0) return 1;
-  const pace = timeMs / targetCount / 1000;
-  if (pace <= 1.0) return 3;
-  if (pace <= 1.8) return 2;
-  return 1;
+export function rateTime(timeMs: number, targetCount: number, timeLimitMs: number | null) {
+  if (targetCount <= 0) return { stars: 1, secondsToNextStar: null };
+  const threeStarsMs = timeLimitMs === null ? targetCount * 1000 : Math.floor(timeLimitMs * 60 / 100);
+  const twoStarsMs = timeLimitMs === null ? targetCount * 1800 : Math.floor(timeLimitMs * 85 / 100);
+  if (timeMs <= threeStarsMs) return { stars: 3, secondsToNextStar: null };
+  const stars = timeMs <= twoStarsMs ? 2 : 1;
+  const nextStarMs = stars === 2 ? threeStarsMs : twoStarsMs;
+  return { stars, secondsToNextStar: Math.ceil((timeMs - nextStarMs) / 100) / 10 };
 }

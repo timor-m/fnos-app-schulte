@@ -2,15 +2,30 @@
 
 本项目遵循语义化版本。
 
+## 1.0.8
+
+### Added
+
+- 「我的」新增「反馈与进度」，可直接提交反馈、附上截图或 PDF，并在同一入口查看处理进度、回复和验证修复结果。
+- 首次进入第 101 关时，可先在正式棋盘上不限时找出 1 到 5。热身不计成绩，也可跳过。
+
+### Changed
+
+- 调整花瓣等密集棋盘的字号和目标间距，方便在手机上辨认和点按相邻数字。
+- 选关卡片分行展示数字和干扰项数量，窄屏下也能完整显示限时图标。
+- 限时关按本关时限评星，用时不超过时限的 60% 得三星、85% 得两星，其余通关得一星。历史最佳同步换算，结算时显示距离下一星还需快多少秒。
+
+### Fixed
+
+- 首页和「我的」现在都从最近通关处续练，跳关后也能找到下一道可练关卡，布局解锁提示只在完成对应前置关后出现。
+- 本机成绩按账号保存，离线通关后可在联网时补传，重复同步同一局只计一次。
+
 ## 1.0.7
 
 - Keep home hero statistics readable on narrow screens by allowing metric groups to wrap without splitting their values.
 - Reorganize README deployment, development, verification, and documentation entry points.
 - Keep the Docker image name aligned with the existing repository and fnOS package identity.
 - Fix Release metadata generation to read the GitHub ref and optional Docker image variable reliably.
-
-## Unreleased
-
 
 ## 1.0.6
 

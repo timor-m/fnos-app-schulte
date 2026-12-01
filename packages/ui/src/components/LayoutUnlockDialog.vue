@@ -26,7 +26,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="dialog-backdrop" role="dialog" aria-modal="true" aria-label="新布局解锁">
+  <dialog v-dialog-focus class="dialog-backdrop" role="dialog" aria-modal="true" aria-label="新布局解锁">
     <div class="dialog unlock-dialog">
       <p class="dialog-eyebrow unlock"><Sparkles :size="15" />新布局解锁</p>
       <h2>{{ unlock.name }}</h2>
@@ -41,5 +41,5 @@ onMounted(() => {
         <button type="button" class="btn" @click="emit('later')"><Home :size="16" />稍后</button>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>
