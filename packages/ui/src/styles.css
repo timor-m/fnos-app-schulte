@@ -229,7 +229,7 @@ button {
   font-size: 13px;
 }
 
-.account-dialog { max-width: 500px; padding: 22px; text-align: left; }
+.account-dialog { max-height: 100%; overflow-y: auto; max-width: 500px; padding: 22px; text-align: left; }
 .account-dialog-head { margin-bottom: 16px; }
 .account-title { display: flex; align-items: center; gap: 10px; }
 .account-title-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; background: var(--brand-soft); color: var(--brand-deep); }
