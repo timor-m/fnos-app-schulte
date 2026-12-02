@@ -37,8 +37,19 @@ FNPACK_CERT_PATH=/安全路径/developer.crt \
 
 正式产物为 `dist/<appName>-<version>.fpk` 与 `.fpk.sha256`。普通 CI 使用免签测试包，不读取以上两个 FPK 签名 Secrets。本地验证与工作流静态检查不等于已在远程使用正式证书签名，也不等于飞牛真机安装验收。
 
-## 本次本地验证（2026-12-02）
+## 初次本地验证（2026-12-02）
 
 - 保持应用版本 1.0.9；免签 FPK 为 659,236 字节（约 0.66 MB），SHA-256 与包结构检查通过。
-- fnpack 1.3.3 实际免签打包、缺少签名凭据时阻断、工作流 YAML 和 Bash 语法检查通过；未触发远程 Actions，正式证书签名待配置后验证。
+- fnpack 1.3.3 实际免签打包、缺少签名凭据时阻断、工作流 YAML 和 Bash 语法检查通过；当时未触发远程 Actions，正式证书签名尚未验证。
 - 消融检查移除重复下载步骤、重复上传的内部 app.tgz，不增加跨仓库管理框架或运行依赖。
+
+## Actions 实际验证（2026-12-02）
+
+- 版本保持 1.0.9；签名验证 [46899229193](https://github.com/timor-m/fnos-app-schulte/actions/runs/46899229193) 与免签 CI [46899229818](https://github.com/timor-m/fnos-app-schulte/actions/runs/46899229818) 均通过。
+- Release 使用 `verify_only=true`：prepare、validate、fpk 成功，docker、publish 均跳过。没有创建版本标签、修改既有 Release 或推送 Docker 镜像。
+- Actions 已通过私钥有效性、证书有效期及公钥匹配检查，fnpack 1.3.3 正式签名成功。
+- 下载签名包后，SHA-256、17 项文件摘要、证书指纹、应用名、版本与平台检查通过；包内包含签名、证书和校验清单。
+- 签名包为 **658,195 字节**（约 0.66 MB），较原 v1.0.9 公开包 656,349 字节增加 1,846 字节（约 0.28%），没有大体积依赖或不必要的重复发布附件。
+- SHA-256：`df17338485e37ccfbb4de2feb5183aaf6db3f95b7b1eddcaa2f891e48a946055`。
+- 验证范围为构建、签名及包结构；尚未进行 fnOS 真机安装或平台上传验收。
+- 消融检查：复用原 Release 工作流，仅增加验证开关与发布条件；不新增工作流框架，保留网页和启动入口各自需要的 Logo。
