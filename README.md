@@ -22,7 +22,7 @@ docker compose ps
 指定主机目录：
 
 ```dotenv
-SCHULTE_VERSION=1.0.9
+SCHULTE_VERSION=1.0.10
 SCHULTE_PORT=3333
 DATA_HOST_PATH=/mnt/nas/schulte-data
 ```
