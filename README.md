@@ -52,13 +52,13 @@ DATA_HOST_PATH=/mnt/nas/schulte-data
 
 ```bash
 npm ci
-npm run pack:fpk
+npm run pack:fpk:dev
 ```
 
-产物位于 `dist/fnos-app-schulte-<version>.fpk`，可从 fnOS 应用中心安装，或执行：
+本地免签测试产物位于 `dist/fnos-app-schulte-<version>-dev.fpk`，可从 fnOS 应用中心手动安装，或执行：
 
 ```bash
-appcenter-cli install-fpk fnos-app-schulte-<version>.fpk
+appcenter-cli install-fpk fnos-app-schulte-<version>-dev.fpk
 appcenter-cli start-fpk fnos-app-schulte
 appcenter-cli list
 ```
@@ -81,7 +81,7 @@ npm run dev
 ```bash
 npm run build
 npm run pack:app
-npm run pack:fpk
+npm run pack:fpk:dev
 npm test
 GATEWAY_PREFIX=/ npm run build:web
 docker compose config
@@ -111,3 +111,5 @@ dist/                     FPK 发布产物
 使用问题、功能建议和玩法反馈可以在 QQ 群讨论：1016244594。
 
 <img src="snapshots/qq.jpg" alt="FN舒尔特训练 QQ 交流群二维码" width="260">
+
+本地免签与 GitHub Actions 正式签名的命令、产物命名及 Secrets 配置见 [FPK 签名说明](docs/FPK_SIGNING.md)。

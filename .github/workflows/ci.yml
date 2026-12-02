@@ -14,8 +14,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run download:fnpack
-      - run: npm run pack:fpk
+      - run: npm run test:packaging
+      - run: npm run pack:fpk:dev
       - name: Read package metadata
         id: package
         run: |
@@ -26,7 +26,7 @@ jobs:
         with:
           name: ${{ steps.package.outputs.name }}-${{ steps.package.outputs.version }}
           path: |
-            dist/app.tgz
-            dist/${{ steps.package.outputs.name }}-${{ steps.package.outputs.version }}.fpk
+            dist/${{ steps.package.outputs.name }}-${{ steps.package.outputs.version }}-dev.fpk
+            dist/${{ steps.package.outputs.name }}-${{ steps.package.outputs.version }}-dev.fpk.sha256
             .fnos-build/package/manifest
           if-no-files-found: error
