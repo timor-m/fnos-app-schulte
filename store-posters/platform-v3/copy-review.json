@@ -1,0 +1,37 @@
+{
+  "status": "passed",
+  "reviewedAt": "2026-12-02",
+  "count": 15,
+  "requiredLogo": true,
+  "allDimensionsExact": true,
+  "allUnder5MB": true,
+  "fontsFixed": [
+    "STSongti-SC-Bold",
+    "PingFangSC-Regular"
+  ],
+  "visualReview": [
+    "三端全量联系表已逐张查看",
+    "PC首页大图：标题、Logo及真实截图完整",
+    "手机蜂巢布局大图：标题文案与数字棋盘无遮挡",
+    "平板排行榜大图：独立构图、字体统一、榜单清晰",
+    "缩短全部副文案，PC/手机/平板均单行，无孤字或两字尾行"
+  ],
+  "ablation": [
+    "不添加额外功能卡片或徽章",
+    "每页只保留一个卖点",
+    "去掉未使用的note属性与渲染分支"
+  ],
+  "claimsChecked": [
+    "500关渐进关卡",
+    "13种布局",
+    "真实计时与失误记录",
+    "家庭总榜及单关排行榜",
+    "个人进度与近期成绩"
+  ],
+  "notClaimed": [
+    "医疗或治疗效果",
+    "保证注意力提升",
+    "飞牛审核已通过"
+  ],
+  "supportCopySingleLineAllFormats": true
+}

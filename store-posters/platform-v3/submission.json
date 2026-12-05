@@ -1,0 +1,146 @@
+{
+  "application": "舒尔特训练",
+  "appId": "app_74ac37eb7ed69012",
+  "packageName": "fnos-app-schulte",
+  "version": "1.0.10",
+  "versionId": "ver_5a7932fb1c84c099",
+  "status": "pending_review",
+  "observedStatus": "正在审核中，请耐心等待审核结果。",
+  "observedAt": "2026-12-02T15:26:10.066Z",
+  "consoleUrl": "https://developer.fnnas.com/console/apps/app_74ac37eb7ed69012?tab=new-version",
+  "package": {
+    "file": "fnos-app-schulte-1.0.10.fpk",
+    "bytes": 659220,
+    "sha256": "5b66f2046fa107d1e1bb730efa100e34869adb7998a3540ea32f4fb2535171d8",
+    "platforms": [
+      "x86",
+      "ARM"
+    ],
+    "minimumFnOS": "1.1.3100"
+  },
+  "posters": {
+    "桌面": [
+      {
+        "alt": "zh-CN 商店截图 1",
+        "complete": true,
+        "height": 1080,
+        "src": "https://developer.fnnas.com/console/api/v1/posters/02338f0ec4b9ec0f3f1220db30925060.png",
+        "width": 1920
+      },
+      {
+        "alt": "zh-CN 商店截图 2",
+        "complete": true,
+        "height": 1080,
+        "src": "https://developer.fnnas.com/console/api/v1/posters/e2e3f89e2679205f259397878015f06c.png",
+        "width": 1920
+      },
+      {
+        "alt": "zh-CN 商店截图 3",
+        "complete": true,
+        "height": 1080,
+        "src": "https://developer.fnnas.com/console/api/v1/posters/5bf47484d3f22b5c2ae93ee5382001ba.png",
+        "width": 1920
+      },
+      {
+        "alt": "zh-CN 商店截图 4",
+        "complete": true,
+        "height": 1080,
+        "src": "https://developer.fnnas.com/console/api/v1/posters/7e9fdef4f01f1f5e748157e04508a696.png",
+        "width": 1920
+      },
+      {
+        "alt": "zh-CN 商店截图 5",
+        "complete": true,
+        "height": 1080,
+        "src": "https://developer.fnnas.com/console/api/v1/posters/5d72be606d808d2bd7fc6f8c6edef4b6.png",
+        "width": 1920
+      }
+    ],
+    "手机": [
+      {
+        "alt": "zh-CN 商店截图 1",
+        "complete": true,
+        "height": 1624,
+        "src": "https://developer.fnnas.com/console/api/v1/posters/ae06a5fc5e70540b6374b680a06e79da.png",
+        "width": 750
+      },
+      {
+        "alt": "zh-CN 商店截图 2",
+        "complete": true,
+        "height": 1624,
+        "src": "https://developer.fnnas.com/console/api/v1/posters/54c415328f93f495994f39436125afb4.png",
+        "width": 750
+      },
+      {
+        "alt": "zh-CN 商店截图 3",
+        "complete": true,
+        "height": 1624,
+        "src": "https://developer.fnnas.com/console/api/v1/posters/65df3572d74e89dfb5ee66b370914eab.png",
+        "width": 750
+      },
+      {
+        "alt": "zh-CN 商店截图 4",
+        "complete": true,
+        "height": 1624,
+        "src": "https://developer.fnnas.com/console/api/v1/posters/0109bafbf49a1ef4ed8125f6eee8a31a.png",
+        "width": 750
+      },
+      {
+        "alt": "zh-CN 商店截图 5",
+        "complete": true,
+        "height": 1624,
+        "src": "https://developer.fnnas.com/console/api/v1/posters/11c9b9cfdb5c1604b0f9fc1bc262fc6e.png",
+        "width": 750
+      }
+    ],
+    "平板": [
+      {
+        "alt": "zh-CN 商店截图 1",
+        "complete": true,
+        "height": 1200,
+        "src": "https://developer.fnnas.com/console/api/v1/posters/37aff6d62ad6dd823ce509e01128dac7.png",
+        "width": 1600
+      },
+      {
+        "alt": "zh-CN 商店截图 2",
+        "complete": true,
+        "height": 1200,
+        "src": "https://developer.fnnas.com/console/api/v1/posters/ae6664ff1dd6b8b53f726153cdcee927.png",
+        "width": 1600
+      },
+      {
+        "alt": "zh-CN 商店截图 3",
+        "complete": true,
+        "height": 1200,
+        "src": "https://developer.fnnas.com/console/api/v1/posters/1bf7727e46fa5a99a0fb2f212787e0ed.png",
+        "width": 1600
+      },
+      {
+        "alt": "zh-CN 商店截图 4",
+        "complete": true,
+        "height": 1200,
+        "src": "https://developer.fnnas.com/console/api/v1/posters/74adf19218c4c5b01eaf17bc7e2a241e.png",
+        "width": 1600
+      },
+      {
+        "alt": "zh-CN 商店截图 5",
+        "complete": true,
+        "height": 1200,
+        "src": "https://developer.fnnas.com/console/api/v1/posters/80a933bf8fa0771e3932282386b1948e.png",
+        "width": 1600
+      }
+    ]
+  },
+  "posterLocalOrder": [
+    "01-home.png",
+    "02-grid.png",
+    "03-layout.png",
+    "04-leaderboard.png",
+    "05-profile.png"
+  ],
+  "developer": "timor-m",
+  "developerDisplay": "developer_only",
+  "autoOfficialBetaAfterApproval": true,
+  "reviewNote": "1.0.10 使用 fnpack 1.3.3 与开发者证书签名，提供 SHA-256 校验；同时优化 Docker 独立账号的安全弹窗和小屏排版。fnOS 版本继续通过 NAS 网关获取账号。\n应用包支持 x86 与 ARM，最低 fnOS 1.1.3100，依赖 Node.js v22。\n电脑、手机、平板各提供 5 张海报，均使用应用真实界面和虚构演示资料。\n已通过功能测试、正式签名打包与包完整性检查，并完成 Docker 登录、改密、账号管理和数据持久化验证。",
+  "evidence": "submission-status.jpg"
+}

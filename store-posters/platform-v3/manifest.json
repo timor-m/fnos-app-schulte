@@ -1,0 +1,329 @@
+{
+  "app": "舒尔特训练",
+  "package": "fnos-app-schulte",
+  "version": "1.0.10",
+  "date": "2026-12-02",
+  "renderer": "AppKit / render.swift",
+  "brandFont": "STSongti-SC-Bold",
+  "headlineFont": "STSongti-SC-Bold",
+  "bodyFont": "PingFangSC-Regular",
+  "assets": [
+    {
+      "format": "pc",
+      "number": "01",
+      "file": "pc/01-home.png",
+      "page": "渐进关卡",
+      "headline": [
+        "五百关卡",
+        "循序挑战"
+      ],
+      "support": "从入门到进阶，接续练习",
+      "pixels": [
+        1920,
+        1080
+      ],
+      "bytes": 814605,
+      "sha256": "1ec44b9b47767ad3a80ee66381a544cb84f019472b2b41beac9ad8a8e99c659a",
+      "screenshotSource": "../../snapshot/pc/01-home.jpg",
+      "screenshotSha256": "e93445db25dda6a280569e165b51324abe5b348378e65a493d64dfe2d248cf5c",
+      "logoSource": "../../packages/ui/src/assets/app-icon.png",
+      "logoSha256": "b5a8fae5bffccfa14ee9eabcb8eba9610dd5c7afcb7721c110d29228376ea20d"
+    },
+    {
+      "format": "pc",
+      "number": "02",
+      "file": "pc/02-grid.png",
+      "page": "标准方格",
+      "headline": [
+        "按序点按",
+        "专注当下"
+      ],
+      "support": "用时与失误，实时记录",
+      "pixels": [
+        1920,
+        1080
+      ],
+      "bytes": 576758,
+      "sha256": "45f7567c8ba4752a819776a37480d2513dea7a8ff0b5ef7647aaacdca84b0930",
+      "screenshotSource": "../../snapshot/pc/02-grid.jpg",
+      "screenshotSha256": "129c0828d1a374a5bbc0ded4b7de178096e875828da7373d6c57df1902eb5525",
+      "logoSource": "../../packages/ui/src/assets/app-icon.png",
+      "logoSha256": "b5a8fae5bffccfa14ee9eabcb8eba9610dd5c7afcb7721c110d29228376ea20d"
+    },
+    {
+      "format": "pc",
+      "number": "03",
+      "file": "pc/03-layout.png",
+      "page": "多样布局",
+      "headline": [
+        "十三布局",
+        "换种挑战"
+      ],
+      "support": "多种棋盘布局，逐步解锁",
+      "pixels": [
+        1920,
+        1080
+      ],
+      "bytes": 605898,
+      "sha256": "b93a905d9a87d692ee24236dcaa4b11ba4873664b2592f3667cf0b3d4e196a37",
+      "screenshotSource": "../../snapshot/pc/03-layout.jpg",
+      "screenshotSha256": "f98a3be1c543d4eb969e384ab6691f8566a9799ea339be3dcce53859d7659ea1",
+      "logoSource": "../../packages/ui/src/assets/app-icon.png",
+      "logoSha256": "b5a8fae5bffccfa14ee9eabcb8eba9610dd5c7afcb7721c110d29228376ea20d"
+    },
+    {
+      "format": "pc",
+      "number": "04",
+      "file": "pc/04-leaderboard.png",
+      "page": "家庭排行榜",
+      "headline": [
+        "全家同练",
+        "一起进步"
+      ],
+      "support": "总榜与单关成绩，轻松对照",
+      "pixels": [
+        1920,
+        1080
+      ],
+      "bytes": 528273,
+      "sha256": "0a7b30a6a8fa42cb330187998e18a08965070fd94964a90d41fff6753ee6155d",
+      "screenshotSource": "../../snapshot/pc/04-leaderboard.jpg",
+      "screenshotSha256": "55c587cbe4fc9fd0ebd36df9730c92614bd14740a4ed8caea0338edaf862a665",
+      "logoSource": "../../packages/ui/src/assets/app-icon.png",
+      "logoSha256": "b5a8fae5bffccfa14ee9eabcb8eba9610dd5c7afcb7721c110d29228376ea20d"
+    },
+    {
+      "format": "pc",
+      "number": "05",
+      "file": "pc/05-profile.png",
+      "page": "训练档案",
+      "headline": [
+        "每次练习",
+        "清晰记录"
+      ],
+      "support": "通关进度与成绩，集中回看",
+      "pixels": [
+        1920,
+        1080
+      ],
+      "bytes": 591689,
+      "sha256": "3bb398cc6f0d814a81d77374bd2897a85e86fe397bb76880671364852d668491",
+      "screenshotSource": "../../snapshot/pc/05-profile.jpg",
+      "screenshotSha256": "0de56cf7dc0ba203536906a7da2cc818eceddec4ed9649dd5228cca3e61058d4",
+      "logoSource": "../../packages/ui/src/assets/app-icon.png",
+      "logoSha256": "b5a8fae5bffccfa14ee9eabcb8eba9610dd5c7afcb7721c110d29228376ea20d"
+    },
+    {
+      "format": "mobile",
+      "number": "01",
+      "file": "mobile/01-home.png",
+      "page": "渐进关卡",
+      "headline": [
+        "五百关卡",
+        "循序挑战"
+      ],
+      "support": "从入门到进阶，接续练习",
+      "pixels": [
+        750,
+        1624
+      ],
+      "bytes": 725589,
+      "sha256": "46484ab0537708a8a25bae8d3541fa15016469ca49100c489978c51f41dcac22",
+      "screenshotSource": "../../snapshot/mobile/01-home.jpg",
+      "screenshotSha256": "517710ab406c1296301e0e53ec036e0882ea5879fec37362144a88295e6ecef7",
+      "logoSource": "../../packages/ui/src/assets/app-icon.png",
+      "logoSha256": "b5a8fae5bffccfa14ee9eabcb8eba9610dd5c7afcb7721c110d29228376ea20d"
+    },
+    {
+      "format": "mobile",
+      "number": "02",
+      "file": "mobile/02-grid.png",
+      "page": "标准方格",
+      "headline": [
+        "按序点按",
+        "专注当下"
+      ],
+      "support": "用时与失误，实时记录",
+      "pixels": [
+        750,
+        1624
+      ],
+      "bytes": 538649,
+      "sha256": "59282dc37c8ecdac84900e84542cc637e4a35adb51b9429b09a847aa9055798b",
+      "screenshotSource": "../../snapshot/mobile/02-grid.jpg",
+      "screenshotSha256": "9c18db079868aeca037952c3bb1b561779354e098e367f8896f71254102d47b8",
+      "logoSource": "../../packages/ui/src/assets/app-icon.png",
+      "logoSha256": "b5a8fae5bffccfa14ee9eabcb8eba9610dd5c7afcb7721c110d29228376ea20d"
+    },
+    {
+      "format": "mobile",
+      "number": "03",
+      "file": "mobile/03-layout.png",
+      "page": "多样布局",
+      "headline": [
+        "十三布局",
+        "换种挑战"
+      ],
+      "support": "多种棋盘布局，逐步解锁",
+      "pixels": [
+        750,
+        1624
+      ],
+      "bytes": 526436,
+      "sha256": "470966fe5282c258ac2b4d6a4de045f2fea2af1792c623db316a56565836b2e3",
+      "screenshotSource": "../../snapshot/mobile/03-layout.jpg",
+      "screenshotSha256": "6229467e4669644dc659824b312c7b5e46c4d84dcec9e94607cab5a825b9ca5c",
+      "logoSource": "../../packages/ui/src/assets/app-icon.png",
+      "logoSha256": "b5a8fae5bffccfa14ee9eabcb8eba9610dd5c7afcb7721c110d29228376ea20d"
+    },
+    {
+      "format": "mobile",
+      "number": "04",
+      "file": "mobile/04-leaderboard.png",
+      "page": "家庭排行榜",
+      "headline": [
+        "全家同练",
+        "一起进步"
+      ],
+      "support": "总榜与单关成绩，轻松对照",
+      "pixels": [
+        750,
+        1624
+      ],
+      "bytes": 494231,
+      "sha256": "b88538687a723ade0dc58e47e39ae957ab2361f1d319855674ce06185843e2f2",
+      "screenshotSource": "../../snapshot/mobile/04-leaderboard.jpg",
+      "screenshotSha256": "0e8982955e0e06fde8594f94f1ea395940131b79696208a7f24b22a778a02016",
+      "logoSource": "../../packages/ui/src/assets/app-icon.png",
+      "logoSha256": "b5a8fae5bffccfa14ee9eabcb8eba9610dd5c7afcb7721c110d29228376ea20d"
+    },
+    {
+      "format": "mobile",
+      "number": "05",
+      "file": "mobile/05-profile.png",
+      "page": "训练档案",
+      "headline": [
+        "每次练习",
+        "清晰记录"
+      ],
+      "support": "通关进度与成绩，集中回看",
+      "pixels": [
+        750,
+        1624
+      ],
+      "bytes": 560924,
+      "sha256": "24d3c69b17ce06569a3ee93b844a0db17824eb50168f0860c7f34666deb5c28f",
+      "screenshotSource": "../../snapshot/mobile/05-profile.jpg",
+      "screenshotSha256": "d63958660d13cd8bab66a36ea782232b5021678a1ea37b59a8e6043daccb6bc5",
+      "logoSource": "../../packages/ui/src/assets/app-icon.png",
+      "logoSha256": "b5a8fae5bffccfa14ee9eabcb8eba9610dd5c7afcb7721c110d29228376ea20d"
+    },
+    {
+      "format": "tablet",
+      "number": "01",
+      "file": "tablet/01-home.png",
+      "page": "渐进关卡",
+      "headline": [
+        "五百关卡",
+        "循序挑战"
+      ],
+      "support": "从入门到进阶，接续练习",
+      "pixels": [
+        1600,
+        1200
+      ],
+      "bytes": 754008,
+      "sha256": "eefea90bbc5a348189f0918d796320b38e9d5038576fb9b53d5a258a622b8143",
+      "screenshotSource": "../../snapshot/pc/01-home.jpg",
+      "screenshotSha256": "e93445db25dda6a280569e165b51324abe5b348378e65a493d64dfe2d248cf5c",
+      "logoSource": "../../packages/ui/src/assets/app-icon.png",
+      "logoSha256": "b5a8fae5bffccfa14ee9eabcb8eba9610dd5c7afcb7721c110d29228376ea20d"
+    },
+    {
+      "format": "tablet",
+      "number": "02",
+      "file": "tablet/02-grid.png",
+      "page": "标准方格",
+      "headline": [
+        "按序点按",
+        "专注当下"
+      ],
+      "support": "用时与失误，实时记录",
+      "pixels": [
+        1600,
+        1200
+      ],
+      "bytes": 580559,
+      "sha256": "f4d2468648a76b260e9da2f74e648e3207681428fc8c67d9a593f466d97f6b8b",
+      "screenshotSource": "../../snapshot/pc/02-grid.jpg",
+      "screenshotSha256": "129c0828d1a374a5bbc0ded4b7de178096e875828da7373d6c57df1902eb5525",
+      "logoSource": "../../packages/ui/src/assets/app-icon.png",
+      "logoSha256": "b5a8fae5bffccfa14ee9eabcb8eba9610dd5c7afcb7721c110d29228376ea20d"
+    },
+    {
+      "format": "tablet",
+      "number": "03",
+      "file": "tablet/03-layout.png",
+      "page": "多样布局",
+      "headline": [
+        "十三布局",
+        "换种挑战"
+      ],
+      "support": "多种棋盘布局，逐步解锁",
+      "pixels": [
+        1600,
+        1200
+      ],
+      "bytes": 604133,
+      "sha256": "0e305f3c86ec1bc3f56cefc473424c9246f0aa770ac7e711e7b9994c9b416f47",
+      "screenshotSource": "../../snapshot/pc/03-layout.jpg",
+      "screenshotSha256": "f98a3be1c543d4eb969e384ab6691f8566a9799ea339be3dcce53859d7659ea1",
+      "logoSource": "../../packages/ui/src/assets/app-icon.png",
+      "logoSha256": "b5a8fae5bffccfa14ee9eabcb8eba9610dd5c7afcb7721c110d29228376ea20d"
+    },
+    {
+      "format": "tablet",
+      "number": "04",
+      "file": "tablet/04-leaderboard.png",
+      "page": "家庭排行榜",
+      "headline": [
+        "全家同练",
+        "一起进步"
+      ],
+      "support": "总榜与单关成绩，轻松对照",
+      "pixels": [
+        1600,
+        1200
+      ],
+      "bytes": 544961,
+      "sha256": "4711eb53f0ce91d265fa4b2883cc36c2f24627d99428ada002a9cf6fa276a697",
+      "screenshotSource": "../../snapshot/pc/04-leaderboard.jpg",
+      "screenshotSha256": "55c587cbe4fc9fd0ebd36df9730c92614bd14740a4ed8caea0338edaf862a665",
+      "logoSource": "../../packages/ui/src/assets/app-icon.png",
+      "logoSha256": "b5a8fae5bffccfa14ee9eabcb8eba9610dd5c7afcb7721c110d29228376ea20d"
+    },
+    {
+      "format": "tablet",
+      "number": "05",
+      "file": "tablet/05-profile.png",
+      "page": "训练档案",
+      "headline": [
+        "每次练习",
+        "清晰记录"
+      ],
+      "support": "通关进度与成绩，集中回看",
+      "pixels": [
+        1600,
+        1200
+      ],
+      "bytes": 591446,
+      "sha256": "ffb5e5bda785e049c26531cb005402c1c4e3760d59ab22f48bd9ab8faa30c8a0",
+      "screenshotSource": "../../snapshot/pc/05-profile.jpg",
+      "screenshotSha256": "0de56cf7dc0ba203536906a7da2cc818eceddec4ed9649dd5228cca3e61058d4",
+      "logoSource": "../../packages/ui/src/assets/app-icon.png",
+      "logoSha256": "b5a8fae5bffccfa14ee9eabcb8eba9610dd5c7afcb7721c110d29228376ea20d"
+    }
+  ],
+  "imagesFrozen": true,
+  "imageSetSha256": "a508f5b1bfb55f4d4f052452b2c9c25accbe470e50502a34693dd85dc3a4fdb7"
+}

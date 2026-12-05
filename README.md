@@ -113,3 +113,11 @@ dist/                     FPK 发布产物
 <img src="snapshots/qq.jpg" alt="FN舒尔特训练 QQ 交流群二维码" width="260">
 
 本地免签与 GitHub Actions 正式签名的命令、产物命名及 Secrets 配置见 [FPK 签名说明](docs/FPK_SIGNING.md)。
+
+## 应用预览
+
+统一使用应用商店上架海报，电脑、手机、平板各 5 张。
+
+![应用海报](store-posters/platform-v3/pc/03-layout.png)
+
+[查看全部三端海报](docs/SCREENSHOTS.md)
