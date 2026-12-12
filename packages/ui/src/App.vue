@@ -13,7 +13,7 @@ import AccountDialog from "./components/AccountDialog.vue";
 import SettingsDialog from "./components/SettingsDialog.vue";
 import AboutDialog from "./components/AboutDialog.vue";
 import ConfirmDialog from "./components/ConfirmDialog.vue";
-import CopyLinkDialog from "./components/CopyLinkDialog.vue";
+import { isValidTrackingLevel } from "../../shared/tracking";
 import { clampLevel, customId, parseSeed, type Ruleset } from "./game/levels";
 import { clearAllData, loadCustomLibrary, loadSettings, removeCustomLevel, saveCustomLevel, saveSettings, setScoreOwner, type GameSettings } from "./game/storage";
 import { fetchSession, syncPendingScores, type SessionInfo } from "./game/api";
@@ -33,18 +33,15 @@ function readScreen(): Screen {
   const params = new URLSearchParams(location.search);
   const custom = params.get("c");
   if (custom) return { view: "custom", custom, seed: parseSeed(params.get("s")) };
+  const page = params.get("view");
   const level = Number(params.get("level"));
+  if (page === "tracking") return { view: page, level: isValidTrackingLevel(level) ? level : undefined };
   if (Number.isFinite(level) && level >= 1) {
     return { view: "game", level: clampLevel(level), seed: parseSeed(params.get("s")), ruleset: "v3" };
   }
-  const page = params.get("view");
   if (page === "feedback") return { view: page, ticket: params.get("ticket") || undefined };
   if (page === "player" && params.get("uid")) return { view: page, uid: params.get("uid")! };
   if (page === "custom-editor") return { view: page, id: params.get("id") };
-  if (page === "tracking") {
-    const trackingLevel = Number(params.get("level"));
-    return { view: page, level: Number.isInteger(trackingLevel) && trackingLevel >= 1 ? trackingLevel : undefined };
-  }
   return { view: page === "leaderboard" || page === "me" ? page : "home" };
 }
 
@@ -78,9 +75,9 @@ const aboutOpen = ref(false);
 const clearConfirmOpen = ref(false);
 const homeScrollLevel = ref<number | null>(null);
 const homeTab = ref<"system" | "custom">("system");
-const gameInProgress = ref(false);
+const hasUnsavedWork = ref(false);
 const leaveAction = shallowRef<(() => void) | null>(null);
-const leaderboardState = reactive({ scope: "overall" as "overall" | "level" | "custom", level: 1, custom: null as string | null });
+const leaderboardState = reactive({ scope: "overall" as "overall" | "level" | "custom" | "tracking", tracking: null as number | null, level: 1, custom: null as string | null });
 const settings = reactive<GameSettings>(loadSettings());
 provide("settings", settings);
 
@@ -98,7 +95,7 @@ function navigate(to: Screen, replace = false) {
   applyScreen(to);
 }
 function applyScreen(to: Screen) {
-  gameInProgress.value = false;
+  hasUnsavedWork.value = false;
   settingsOpen.value = accountOpen.value = aboutOpen.value = clearConfirmOpen.value = false;
   leaveAction.value = null;
   screen.value = to;
@@ -112,16 +109,15 @@ function openCustom(custom: string, seed: number | null = null) {
 }
 function onEditorSave(payload: { name: string; config: import("./game/levels").CustomLevelConfig }) {
   const id = customId(payload.config);
-  const previousId = screen.value.view === "custom-editor" ? screen.value.id : null;
-  saveCustomLevel(id, { name: payload.name, config: payload.config, addedAt: Date.now() });
-  if (previousId && previousId !== id) removeCustomLevel(previousId);
+  const previous = loadCustomLibrary()[id];
+  saveCustomLevel(id, { name: payload.name, config: payload.config, addedAt: previous?.addedAt ?? Date.now() });
   homeTab.value = "custom";
-  navigate({ view: "home" });
+  navigate({ view: "home" }, true);
 }
 function onEditorDelete(id: string) {
   removeCustomLevel(id);
   homeTab.value = "custom";
-  navigate({ view: "home" });
+  navigate({ view: "home" }, true);
 }
 function editorInitial(id: string | null) {
   if (!id) return null;
@@ -136,36 +132,27 @@ function backFromCustom() {
 function customShareUrl(custom: string, seed: number) {
   return screenUrl({ view: "custom", custom, seed });
 }
-const shareFallbackUrl = ref<string | null>(null);
-async function copyCustomShare(custom: string) {
-  try {
-    await navigator.clipboard.writeText(customShareUrl(custom, randomSeedForShare()));
-  } catch {
-    shareFallbackUrl.value = customShareUrl(custom, randomSeedForShare());
-  }
-}
-function randomSeedForShare() {
-  return (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
-}
-async function closeShareFallback() {
-  shareFallbackUrl.value = null;
-}
 function updateSeed(seed: number) {
   if (screen.value.view !== "game" && screen.value.view !== "custom") return;
   // The board already owns this arrangement. Only the shareable URL changes.
   history.replaceState({ schulte: position }, "", screenUrl({ ...screen.value, seed }));
 }
+function updateTrackingLevel(level?: number) {
+  if (screen.value.view === "tracking") {
+    history.replaceState({ schulte: position }, "", screenUrl({ view: "tracking", level }));
+  }
+}
 function shareUrl(level: number, seed: number | null, ruleset: Ruleset) {
   return screenUrl({ view: "game", level, seed, ruleset });
 }
 function requestLeave(action: () => void) {
-  if (gameInProgress.value) leaveAction.value = action;
+  if (hasUnsavedWork.value) leaveAction.value = action;
   else action();
 }
 function confirmLeave() {
   const action = leaveAction.value;
   leaveAction.value = null;
-  gameInProgress.value = false;
+  hasUnsavedWork.value = false;
   action?.();
 }
 function goTab(tab: MainTab) {
@@ -208,7 +195,7 @@ function onHistory(event: PopStateEvent) {
     return;
   }
   const delta = next.index - position.index;
-  if (gameInProgress.value && delta) {
+  if (hasUnsavedWork.value && delta) {
     pendingHistoryDelta = delta;
     history.go(-delta);
     return;
@@ -221,7 +208,7 @@ function onUnload(event: BeforeUnloadEvent) {
   event.preventDefault();
   event.returnValue = "";
 }
-watch(gameInProgress, active => {
+watch(hasUnsavedWork, active => {
   if (active) window.addEventListener("beforeunload", onUnload);
   else window.removeEventListener("beforeunload", onUnload);
 }, { flush: "sync" });
@@ -292,7 +279,7 @@ onBeforeUnmount(() => {
       </button>
       <div class="topbar-right">
         <nav class="main-nav" aria-label="主导航">
-          <button type="button" :class="{ active: screen.view === 'home' || screen.view === 'game' }" @click="goTab('home')">
+          <button type="button" :class="{ active: ['home', 'game', 'custom', 'custom-editor', 'tracking'].includes(screen.view) }" @click="goTab('home')">
             <Gamepad2 :size="16" /><span>游戏</span>
           </button>
           <button type="button" :class="{ active: screen.view === 'leaderboard' || screen.view === 'player' }" @click="goTab('leaderboard')">
@@ -318,7 +305,16 @@ onBeforeUnmount(() => {
       @create="navigate({ view: 'custom-editor', id: null })"
       @tracking="navigate({ view: 'tracking' })"
     />
-    <TrackingView v-else-if="screen.view === 'tracking'" :initial-level="screen.level" @back="returnTo('home')" />
+    <TrackingView
+      v-else-if="screen.view === 'tracking'"
+      :key="screen.level ?? 'list'"
+      :initial-level="screen.level"
+      :external-pause="settingsOpen || !!leaveAction"
+      @activity-change="active => hasUnsavedWork = active"
+      @level-change="updateTrackingLevel"
+      @request-leave="requestLeave"
+      @back="returnTo(position.from === 'leaderboard' ? 'leaderboard' : 'home')"
+    />
     <CustomLevelEditor
       v-else-if="screen.view === 'custom-editor'"
       :key="screen.id ?? 'new'"
@@ -326,18 +322,20 @@ onBeforeUnmount(() => {
       :initial="editorInitial(screen.id)"
       @save="onEditorSave"
       @delete="onEditorDelete"
-      @close="backFromCustom"
+      @dirty="active => hasUnsavedWork = active"
+      @close="requestLeave(backFromCustom)"
     />
     <LeaderboardView
       v-else-if="screen.view === 'leaderboard'"
       :initial-scope="leaderboardState.scope"
       :initial-level="leaderboardState.level"
       :initial-custom="leaderboardState.custom"
+      :initial-tracking="leaderboardState.tracking"
       @play="openGame"
       @play-custom="openCustom"
       @play-tracking="level => navigate({ view: 'tracking', level })"
       @player="uid => navigate({ view: 'player', uid })"
-      @state-change="(scope, level, custom) => Object.assign(leaderboardState, { scope, level, custom })"
+      @state-change="(scope, level, custom, tracking) => Object.assign(leaderboardState, { scope, level, custom, tracking })"
     />
     <ProfileView v-else-if="screen.view === 'me'" @play="openGame" @feedback="navigate({ view: 'feedback' })" />
     <PlayerProfileView
@@ -369,7 +367,7 @@ onBeforeUnmount(() => {
       @navigate="openGame"
       @navigate-custom="openCustom"
       @edit-custom="id => navigate({ view: 'custom-editor', id })"
-      @activity-change="active => gameInProgress = active"
+      @activity-change="active => hasUnsavedWork = active"
       @seed-change="updateSeed"
     />
 
@@ -390,7 +388,7 @@ onBeforeUnmount(() => {
     <ConfirmDialog
       v-if="clearConfirmOpen"
       title="清理本机缓存？"
-      message="将清除当前账号在此设备的成绩缓存、进度与解锁提示。待同步成绩会保留，服务器记录不受影响。"
+      message="将清除当前账号在此设备的成绩缓存、进度与解锁提示。自建关卡和待同步成绩会保留，服务器记录不受影响。"
       confirm-label="清理"
       danger
       @confirm="clearLocalData"
@@ -398,13 +396,12 @@ onBeforeUnmount(() => {
     />
     <ConfirmDialog
       v-if="leaveAction"
-      title="离开当前对局？"
-      message="本局尚未完成，离开后当前进度不会保存。"
+      :title="screen.view === 'custom-editor' ? '放弃未保存的修改？' : '离开当前对局？'"
+      :message="screen.view === 'custom-editor' ? '离开后，本次修改和手绘内容将丢失。' : '本局尚未完成，离开后当前进度不会保存。'"
       confirm-label="离开"
       danger
       @confirm="confirmLeave"
       @cancel="leaveAction = null"
     />
-    <CopyLinkDialog v-if="shareFallbackUrl" :url="shareFallbackUrl" @close="closeShareFallback" />
   </div>
 </template>

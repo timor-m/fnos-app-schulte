@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref } from "vue";
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { preloadAudio, playComplete, playError, playFail, playStart, playTap, unlockAudio } from "../game/sound";
 import type { GameSettings } from "../game/storage";
 import EffectsCanvas from "../components/EffectsCanvas.vue";
 import { ArrowLeft, Crown, Eye, Lock, Medal, Pause, Play, RotateCcw, Star, Timer, Trophy } from "lucide-vue-next";
-import { boardGeometry, randomSeed, type CellSpec } from "../game/levels";
+import { boardGeometry, type CellSpec } from "../game/levels";
 import {
   MAX_TRACKING_LEVEL,
   TRACKING_BANDS,
@@ -13,9 +13,11 @@ import {
   trackingStars,
   type TrackingProfile
 } from "../../../shared/tracking";
-import { formatElapsed } from "../game/format";
-import { enqueueScore } from "../game/storage";
-import { syncScore } from "../game/api";
+import ConfirmDialog from "../components/ConfirmDialog.vue";
+import ScoreSyncBanner from "../components/ScoreSyncBanner.vue";
+import { formatCountdown, formatElapsed } from "../game/format";
+import { enqueueScore, loadTrackingRecords, type PendingScore } from "../game/storage";
+import { fetchMe, syncScore, type ScoreSyncStatus } from "../game/api";
 
 type Phase = "list" | "observe" | "seek" | "done" | "failed";
 type Mover = { vx: number; vy: number };
@@ -24,10 +26,14 @@ type NoiseDot = { x: number; y: number; vx: number; vy: number; r: number; shape
 const props = defineProps<{
   /** 分享链接进入时直接开局的关卡号。 */
   initialLevel?: number;
+  externalPause: boolean;
 }>();
 
 const emit = defineEmits<{
   (e: "back"): void;
+  (e: "activity-change", active: boolean): void;
+  (e: "level-change", level?: number): void;
+  (e: "request-leave", action: () => void): void;
 }>();
 
 const TARGET_COLORS = ["#226747", "#9b4f28", "#405f82", "#5d6d1f", "#80445a"];
@@ -77,6 +83,7 @@ const round = ref(1);
 const elapsed = ref(0);
 const phaseLeft = ref(0);
 const paused = ref(false);
+const restartOpen = ref(false);
 const bestMap = ref<Record<number, number>>({});
 const doneLevels = ref<Set<number>>(new Set());
 const seed = ref(0);
@@ -89,7 +96,7 @@ let phaseStartedAt = 0;
 let phaseAccum = 0;
 let totalStartedAt = 0;
 let totalAccum = 0;
-let wrongId = ref<string | null>(null);
+const wrongId = ref<string | null>(null);
 
 function now(): number {
   return performance.now();
@@ -114,30 +121,16 @@ function mulberry(seedValue: number) {
   };
 }
 
-function bestKey(lv: number): string {
-  return `schulte:tracking-best:${lv}`;
-}
-
 function loadBests() {
-  const map: Record<number, number> = {};
-  const done = new Set<number>();
-  try {
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const key = localStorage.key(i);
-      if (!key?.startsWith("schulte:tracking-best:")) continue;
-      const lv = Number(key.slice("schulte:tracking-best:".length));
-      const ms = Number(localStorage.getItem(key));
-      if (Number.isInteger(lv) && Number.isFinite(ms) && ms > 0) {
-        map[lv] = ms;
-        done.add(lv);
-      }
-    }
-  } catch { /* 存储不可用时仅本次会话 */ }
-  bestMap.value = map;
-  doneLevels.value = done;
+  bestMap.value = loadTrackingRecords();
+  doneLevels.value = new Set(Object.keys(bestMap.value).map(Number));
 }
 
 loadBests();
+onMounted(() => {
+  void fetchMe().then(loadBests);
+  if (props.initialLevel) start(props.initialLevel);
+});
 
 const listItems = computed(() =>
   Array.from({ length: MAX_TRACKING_LEVEL }, (_, index) => {
@@ -320,13 +313,13 @@ function animate(now: number) {
 }
 
 function currentPhaseDuration(): number {
-  // 观察 = 静止 1s + 漂移 5s；选牌时长沿用难度曲线。
-  return phase.value === "observe" ? STILL_MS + 5000 : profile.value.seekMs;
+  // 观察阶段先静止 1 秒，漂移和选牌时间随难度缩短。
+  return phase.value === "observe" ? STILL_MS + profile.value.observeMs : profile.value.seekMs;
 }
 
 function tick() {
   if (paused.value) return;
-  // 观察满 3 秒后启动漂移（选牌期保持静止）。
+  // 观察满 1 秒后启动漂移（选牌期保持静止）。
   if (phase.value === "observe" && raf === null && now() - phaseStartedAt >= STILL_MS) {
     lastFrame = now();
     raf = requestAnimationFrame(animate);
@@ -352,7 +345,7 @@ function startPhase(next: "observe" | "seek") {
   phaseStartedAt = now();
   phaseAccum = 0;
   phaseLeft.value = currentPhaseDuration();
-  showStageTip(next === "observe" ? "请观察数字位置" : `按 1 到 ${profile.value.targetCount} 依次点出`);
+  showStageTip(next === "observe" ? "请观察数字位置" : `从 ${target.value} 开始依次点出`);
   if (raf !== null) {
     cancelAnimationFrame(raf);
     raf = null;
@@ -381,6 +374,15 @@ function enterObserve() {
 
 function start(lv: number) {
   stopAll();
+  currentResult = null;
+  levelBest.value = null;
+  isLevelBest.value = false;
+  isNewBest.value = false;
+  syncError.value = "";
+  syncStatus.value = "synced";
+  emit("activity-change", true);
+  emit("level-change", lv);
+  window.scrollTo(0, 0);
   if (settings.sound) {
     unlockAudio();
     safeSound(playStart);
@@ -404,34 +406,58 @@ function start(lv: number) {
   tickTimer = window.setInterval(tick, 100);
 }
 
+let currentResult: PendingScore | null = null;
+let resultPersisted = false;
+const isNewBest = ref(false);
+const syncStatus = ref<ScoreSyncStatus>("synced");
+const syncError = ref("");
+
+async function retryResult() {
+  const score = currentResult;
+  if (!score) return;
+  syncStatus.value = "sending";
+  const result = await syncScore(score);
+  if (score !== currentResult) return;
+  if (result && "levelBest" in result) {
+    levelBest.value = result.levelBest;
+    isLevelBest.value = result.isLevelBest;
+    isNewBest.value = result.isNewBest;
+    syncStatus.value = "synced";
+    currentResult = null;
+  } else {
+    syncError.value = result?.error ?? "";
+    syncStatus.value = result?.terminal ? "rejected" : resultPersisted ? "pending" : "unsaved";
+    if (result?.terminal) currentResult = null;
+  }
+  loadBests();
+}
+
 function finish() {
   stopAll();
+  emit("activity-change", false);
   safeSound(playComplete);
   vibrate(60);
   const ms = Math.round(elapsed.value);
-  const previous = bestMap.value[level.value];
-  if (previous === undefined || ms < previous) {
-    try {
-      localStorage.setItem(bestKey(level.value), String(ms));
-    } catch { /* ignore */ }
-  }
-  // 成绩提交家庭排行榜（追踪关独立成榜），本地最佳已同步展示。
+  isNewBest.value = ms < (bestMap.value[level.value] ?? Infinity);
   const queued = enqueueScore({ level: 0, ms, errors: errors.value, seed: seed.value, tracking: level.value });
-  void syncScore(queued.score).then((result) => {
-    if (result && typeof result === "object" && "levelBest" in result) {
-      levelBest.value = result.levelBest;
-      isLevelBest.value = result.isLevelBest;
-    }
-  });
+  currentResult = queued.score;
+  resultPersisted = queued.persisted;
   loadBests();
   phase.value = "done";
+  void retryResult();
 }
 
 function fail() {
   stopAll();
+  emit("activity-change", false);
   safeSound(playFail);
   vibrate([60, 40, 60]);
   phase.value = "failed";
+}
+
+function requestRestart() {
+  if (!paused.value) togglePause();
+  if (paused.value) restartOpen.value = true;
 }
 
 function togglePause() {
@@ -444,6 +470,8 @@ function togglePause() {
     if (phase.value === "observe" && now() - phaseStartedAt >= STILL_MS) raf = requestAnimationFrame(animate);
     tickTimer = window.setInterval(tick, 100);
   } else {
+    tick();
+    if (phase.value !== "observe" && phase.value !== "seek") return;
     paused.value = true;
     phaseAccum = now() - phaseStartedAt;
     totalAccum = elapsed.value;
@@ -453,6 +481,9 @@ function togglePause() {
 
 function backToList() {
   stopAll();
+  currentResult = null;
+  emit("activity-change", false);
+  emit("level-change");
   loadBests();
   phase.value = "list";
 }
@@ -463,6 +494,8 @@ function tapBoard(event: PointerEvent) {
     return;
   }
   if (phase.value !== "seek" || paused.value) return;
+  tick();
+  if (phase.value !== "seek") return;
   const svg = event.currentTarget as SVGSVGElement;
   const rect = svg.getBoundingClientRect();
   const x = ((event.clientX - rect.left) / rect.width) * 1000;
@@ -480,6 +513,32 @@ function tapBoard(event: PointerEvent) {
     }
   }
   if (hit) {
+    chooseCell(hit, point);
+    return;
+  }
+
+  let nearest: CellSpec | null = null;
+  let distance = Infinity;
+  for (const cell of cells.value) {
+    const d = Math.hypot(x - cell.x, y - cell.y);
+    if (d < distance) {
+      nearest = cell;
+      distance = d;
+    }
+  }
+  if (nearest && distance <= Math.max(90, nearest.visualRadius * 1.4)) chooseCell(nearest, point);
+}
+
+function selectByKey(event: KeyboardEvent, cell: CellSpec) {
+  if (event.repeat || paused.value || phase.value !== "seek") return;
+  tick();
+  if (phase.value !== "seek") return;
+  const rect = (event.currentTarget as SVGGElement).getBoundingClientRect();
+  chooseCell(cell, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+}
+
+function chooseCell(hit: CellSpec, point: { x: number; y: number }) {
+  if (hit.sequenceValue === target.value) {
     target.value += 1;
     streak.value += 1;
     safeSound(playTap);
@@ -491,23 +550,12 @@ function tapBoard(event: PointerEvent) {
     return;
   }
 
-  // 未命中目标格：找最近节点，点中干扰格或错误数字才计失误。
-  let nearest: CellSpec | null = null;
-  let nearestDistance = Number.POSITIVE_INFINITY;
-  for (const cell of cells.value) {
-    const distance = Math.hypot(x - cell.x, y - cell.y);
-    if (distance < nearestDistance) {
-      nearest = cell;
-      nearestDistance = distance;
-    }
-  }
-  if (!nearest || nearestDistance > Math.max(90, nearest.visualRadius * 1.4)) return;
   errors.value += 1;
   streak.value = 0;
   safeSound(playError);
   effectsLayer.value?.wrong(point.x, point.y);
   vibrate(30);
-  wrongId.value = nearest.id;
+  wrongId.value = hit.id;
   window.setTimeout(() => { wrongId.value = null; }, 350);
 }
 
@@ -517,8 +565,15 @@ function onVisibility() {
 
 document.addEventListener("visibilitychange", onVisibility);
 if (settings.sound) preloadAudio();
-if (props.initialLevel) start(props.initialLevel);
+watch(() => props.externalPause, active => {
+  if (active && !paused.value) togglePause();
+});
+window.addEventListener("online", retryResult);
 onBeforeUnmount(() => {
+  currentResult = null;
+  window.removeEventListener("online", retryResult);
+  if (stageTipTimer !== null) window.clearTimeout(stageTipTimer);
+  if (hintTimer !== null) window.clearTimeout(hintTimer);
   stopAll();
   document.removeEventListener("visibilitychange", onVisibility);
   window.removeEventListener("scroll", onScroll);
@@ -528,7 +583,6 @@ const totalLeft = computed(() => {
   const limit = profile.value.totalLimitMs;
   return limit === null ? null : Math.max(0, limit - elapsed.value);
 });
-const isNewBest = computed(() => phase.value === "done" && bestMap.value[level.value] === Math.round(elapsed.value));
 const doneStars = computed(() => trackingStars(Math.round(elapsed.value), level.value, profile.value.targetCount));
 const levelBest = ref<number | null>(null);
 const isLevelBest = ref(false);
@@ -581,7 +635,7 @@ const confetti = Array.from({ length: 26 }, (_, i) => {
         </button>
         <h1>追踪挑战</h1>
       </div>
-      <p>500 关连续难度曲线，观察 → 选牌 → 再观察，直至全部找出</p>
+      <p>先记住移动的数字，翻面后按顺序点选。每轮接着上次的数字继续。</p>
     </section>
 
     <template v-if="phase === 'list'">
@@ -620,7 +674,7 @@ const confetti = Array.from({ length: 26 }, (_, i) => {
             class="level-cell"
             :class="{ done: item.best !== null, locked: item.locked }"
             :aria-disabled="item.locked || undefined"
-            @click="!item.locked && start(item.level)"
+            @click="item.locked ? showHint(`请先完成追踪第 ${item.level - 1} 关`) : start(item.level)"
           >
             <span v-if="item.best !== null" class="lc-stars" :aria-label="`${item.stars} 星`">
               <Star v-for="n in 3" :key="n" :size="8" :fill="n <= item.stars ? 'currentColor' : 'none'" :stroke-width="2.6" :class="{ earned: n <= item.stars }" aria-hidden="true" />
@@ -649,10 +703,10 @@ const confetti = Array.from({ length: 26 }, (_, i) => {
   </main>
 
     <template v-else>
-      <main class="game">
+      <main class="game tracking-game">
         <section class="game-hud">
           <div class="hud-group">
-            <button class="icon-btn" type="button" aria-label="返回列表" title="返回列表" @click="backToList">
+            <button class="icon-btn" type="button" aria-label="返回列表" title="返回列表" @click="emit('request-leave', backToList)">
               <ArrowLeft :size="20" />
             </button>
             <div class="hud-title">
@@ -663,10 +717,14 @@ const confetti = Array.from({ length: 26 }, (_, i) => {
 
           <div class="hud-stats">
             <div class="stat countdown" :class="{ critical: phaseLeft <= 3000 && phase === 'seek' }">
-              <small>{{ phase === 'observe' ? "开始观察" : "开始选牌" }}</small>
+              <small>{{ phase === 'observe' ? "观察剩余" : "选牌剩余" }}</small>
               <strong class="mono">{{ Math.ceil(phaseLeft / 1000) }}s</strong>
             </div>
-            <div class="stat highlight">
+            <div v-if="totalLeft !== null" class="stat countdown" :class="{ critical: totalLeft <= 10000 }">
+              <small>总剩余</small>
+              <strong class="mono">{{ formatCountdown(totalLeft) }}</strong>
+            </div>
+            <div class="stat highlight" aria-live="polite">
               <small>当前数字</small>
               <strong class="mono">{{ Math.min(target, profile.targetCount) }}<em>/{{ profile.targetCount }}</em></strong>
             </div>
@@ -681,7 +739,7 @@ const confetti = Array.from({ length: 26 }, (_, i) => {
           </div>
 
           <div class="hud-actions">
-            <button class="icon-btn" type="button" aria-label="重新开始" title="重新开始" @click="start(level)">
+            <button class="icon-btn" type="button" aria-label="重新开始" title="重新开始" @click="requestRestart">
               <RotateCcw :size="18" />
             </button>
             <button class="icon-btn" type="button" :aria-label="paused ? '继续' : '暂停'" :title="paused ? '继续' : '暂停'" @click="togglePause">
@@ -701,7 +759,13 @@ const confetti = Array.from({ length: 26 }, (_, i) => {
           <g v-if="noiseDots.length" class="tracking-noise" :style="{ opacity: 0.08 + 0.17 * profile.noise }" aria-hidden="true">
             <circle v-for="(dot, index) in noiseDots" :key="index" :cx="dot.x" :cy="dot.y" :r="dot.r" />
           </g>
-          <g v-for="cell in cells" :key="cell.id" class="tracking-cell" :class="{ wrong: wrongId === cell.id }">
+          <g v-for="(cell, index) in cells" :key="cell.id"
+             :role="phase === 'seek' && !paused ? 'button' : undefined"
+             :tabindex="phase === 'seek' && !paused ? 0 : undefined"
+             :aria-label="phase === 'seek' ? (cell.sequenceValue && cell.sequenceValue < target ? '已找到 ' + cell.label : '卡片 ' + (index + 1)) : undefined"
+             @keydown.enter.prevent="selectByKey($event, cell)"
+             @keydown.space.prevent="selectByKey($event, cell)"
+             class="tracking-cell" :class="{ wrong: wrongId === cell.id }">
             <circle :cx="cell.x" :cy="cell.y" :r="cell.visualRadius" :fill="cell.bg" class="tracking-tile" />
             <text
               v-if="phase === 'observe' || phase === 'done' || (cell.sequenceValue !== null && cell.sequenceValue < target)"
@@ -728,7 +792,15 @@ const confetti = Array.from({ length: 26 }, (_, i) => {
         </section>
         <EffectsCanvas ref="effectsLayer" class="tracking-effects" />
 
-      <dialog v-if="phase === 'done' || phase === 'failed'" class="dialog-backdrop" role="dialog" aria-modal="true" :aria-label="phase === 'done' ? '追踪完成' : '挑战失败'">
+      <ConfirmDialog
+        v-if="restartOpen"
+        title="重新开始追踪？"
+        message="本局的计时、已找到的数字和失误次数将清零。"
+        confirm-label="重新开始"
+        @confirm="restartOpen = false; start(level)"
+        @cancel="restartOpen = false"
+      />
+      <dialog v-dialog-focus v-if="phase === 'done' || phase === 'failed'" class="dialog-backdrop" role="dialog" aria-modal="true" :aria-label="phase === 'done' ? '追踪完成' : '挑战失败'">
         <div class="dialog dialog-win">
           <span
             v-for="(piece, i) in confetti"
@@ -754,7 +826,7 @@ const confetti = Array.from({ length: 26 }, (_, i) => {
             }"
             aria-hidden="true"
           ></span>
-          <aside class="win-leader-record" :class="{ crowned: isLevelBest }" aria-live="polite">
+          <aside v-if="phase === 'done' && levelBest !== null" class="win-leader-record" :class="{ crowned: isLevelBest }" aria-live="polite">
             <Crown :size="15" :stroke-width="2.2" aria-hidden="true" />
             <span>{{ isLevelBest ? "最佳认证" : "单关榜最佳" }}</span>
             <strong class="mono">{{ levelBest !== null ? formatElapsed(levelBest) : "--" }}</strong>
@@ -808,6 +880,7 @@ const confetti = Array.from({ length: 26 }, (_, i) => {
               <dd class="mono">{{ bestMap[level] !== undefined ? formatElapsed(bestMap[level]) : "--" }}</dd>
             </div>
           </dl>
+          <ScoreSyncBanner v-if="phase === 'done'" :sync-status="syncStatus" :sync-error="syncError" @retry-sync="retryResult" />
           <div class="dialog-actions">
             <button type="button" class="btn" :class="{ primary: phase === 'failed' }" @click="start(level)"><RotateCcw :size="16" />再玩一次</button>
             <button v-if="phase === 'done' && level < MAX_TRACKING_LEVEL" type="button" class="btn primary" @click="start(level + 1)">下一关</button>
@@ -816,6 +889,6 @@ const confetti = Array.from({ length: 26 }, (_, i) => {
         </div>
       </dialog>
       </main>
-      <div v-if="hint" class="toast" role="status">{{ hint }}</div>
     </template>
+    <div v-if="hint" class="toast" role="status">{{ hint }}</div>
 </template>

@@ -393,6 +393,8 @@ button {
 }
 
 .board-error .btn {
+  display: flex;
+  width: fit-content;
   margin: 16px auto 0;
 }
 
@@ -3187,32 +3189,6 @@ html.embedded-webview .game .progress-fill {
     font-size: 9px;
   }
 
-  .win-leader-record.crowned {
-    width: 148px;
-    min-width: 148px;
-    height: 70px;
-    min-height: 70px;
-    grid-template-columns: 24px minmax(0, 1fr);
-    grid-template-rows: 22px minmax(0, 1fr);
-    gap: 2px 7px;
-    padding: 9px 12px 8px;
-  }
-
-  .win-leader-record.crowned svg {
-    width: 22px;
-    height: 22px;
-  }
-
-  .win-leader-record.crowned span {
-    font-size: 18px;
-    letter-spacing: 0.6px;
-    text-indent: 0;
-  }
-
-  .win-leader-record.crowned strong {
-    font-size: 14px;
-  }
-
   .win-leader-record strong {
     font-size: 10px;
   }
@@ -3274,6 +3250,44 @@ html.embedded-webview .game .progress-fill {
   html.embedded-webview .game .dialog-win .win-leader-record.crowned::after {
     opacity: 0;
     animation: none !important;
+  }
+}
+
+@media (max-width: 560px) {
+  /* 窄屏为认证标记单独留一行，避免盖住星级和长标题。 */
+  .game .dialog-win > .win-leader-record.crowned,
+  html.embedded-webview .game .dialog-win > .win-leader-record.crowned {
+    position: relative;
+    top: auto;
+    right: auto;
+    display: inline-flex;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    min-height: 0;
+    gap: 6px;
+    padding: 5px 10px;
+    margin-bottom: 8px;
+    border-width: 1px;
+    border-radius: 999px;
+    box-shadow: none;
+    opacity: 1;
+    transform: none;
+    animation: none !important;
+  }
+
+  .win-leader-record.crowned::after {
+    display: none;
+  }
+
+  .win-leader-record.crowned svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .win-leader-record.crowned span,
+  .win-leader-record.crowned strong {
+    font-size: 12px;
   }
 }
 
@@ -3456,15 +3470,22 @@ html.embedded-webview .game .progress-fill {
 
 /* ---- 自定义关卡创建入口与卡片 ---- */
 
-.custom-level-grid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
-.custom-cell { position: relative; padding: 0; }
+.custom-level-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 236px), 1fr)); }
+.custom-cell { position: relative; padding: 0; min-height: 102px; height: auto; }
+.custom-cell-title { font-size: 15px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.custom-cell-info { font-size: 12px; color: var(--text-soft); line-height: 1.45; }
+.custom-cell-open .lc-bottom { margin: 0; }
+.custom-cell-open .lc-stars { top: 7px; right: 10px; }
 .custom-cell-open {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
   align-items: center;
-  gap: 6px;
+  align-content: center;
+  text-align: left;
+  gap: 4px 12px;
   width: 100%;
-  padding: 10px 8px 8px;
+  min-height: 100%;
+  padding: 18px 14px 12px;
   border: 0;
   background: none;
   color: inherit;
@@ -3472,6 +3493,7 @@ html.embedded-webview .game .progress-fill {
   cursor: pointer;
 }
 .custom-cell-preview {
+  grid-row: 1 / span 3;
   display: block;
   width: 46px;
   height: 46px;
@@ -3571,7 +3593,7 @@ html.embedded-webview .game .progress-fill {
 
 /* 动态重排：位置过渡由 BoardRenderer 的 FLIP 逻辑驱动（transform 460ms）。 */
 
-/* 自定义卡片左上角序号（按创建顺序编号） */
+/* 自定义卡片左上角序号（按难度编号） */
 .custom-cell-num {
   position: absolute;
   top: 4px;
@@ -3621,6 +3643,18 @@ html.embedded-webview .game .progress-fill {
 .tracking-tile { stroke: var(--line); stroke-width: 2; }
 .tracking-text { text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 .tracking-cell { cursor: pointer; }
+.tracking-cell:focus-visible .tracking-tile { stroke: var(--brand); stroke-width: 8; }
+.tracking-game .hud-stats { gap: 6px; }
+.tracking-game .stat { padding-inline: 8px; }
+@media (max-width: 380px) {
+  .tracking-game .stat { padding-inline: 5px; }
+  .tracking-game .stat small { white-space: nowrap; }
+  .home-tabs button { padding-inline: 9px; }
+}
+.main-nav button, .home-tabs button, .scope-tabs button, .hero-refresh, .band-jump button,
+.custom-edit-entry, .time-quick button, .account-item-actions .btn, .account-form .btn,
+.account-current .account-logout { min-height: 38px; }
+.hero-refresh { min-width: 38px; }
 
 .tracking-result {
   display: flex;
@@ -3643,7 +3677,7 @@ html.embedded-webview .game .progress-fill {
 .tracking-cell.wrong .tracking-tile { stroke: #d64545; stroke-width: 4; }
 .tracking-board.dimmed .tracking-svg { opacity: 0.4; }
 
-.tracking-page .board-head p { white-space: nowrap; }
+.tracking-page .board-head p { white-space: normal; max-width: 100%; line-height: 1.6; }
 
 /* 追踪列表页头：返回按钮与标题一行，副标题独立一行 */
 .tracking-page .board-head.with-back { flex-direction: column; align-items: flex-start; gap: 4px; }

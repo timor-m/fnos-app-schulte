@@ -12,6 +12,8 @@ import {
   CUSTOM_MAX_SWAP_MS,
   LAYOUT_UNLOCKS,
   buildCustomLevel,
+  customId,
+  sampledSmoothPath,
   customMaxTargetsForPath,
   customPathClosed,
   validateCustomConfig,
@@ -21,6 +23,7 @@ import {
   type CustomShapePoint,
   type LevelSpec
 } from "../game/levels";
+import { loadCustomLibrary } from "../game/storage";
 import BoardRenderer from "../components/BoardRenderer.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import ShapeIcon from "../components/ShapeIcon.vue";
@@ -37,10 +40,12 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "save", payload: { name: string; config: CustomLevelConfig }): void;
   (e: "delete", levelId: string): void;
+  (e: "dirty", dirty: boolean): void;
   (e: "close"): void;
 }>();
 
 const confirmDelete = ref(false);
+const confirmRename = ref(false);
 
 const name = ref(props.initial?.name ?? "");
 const shape = ref<CustomLevelShape>(props.initial?.config.shape ?? "grid");
@@ -129,7 +134,7 @@ const simplifiedPath = computed<CustomShapePoint[]>(() =>
   simplifyPath(rawPath.value, 1.5).map((point) => ({ x: Math.round(point.x), y: Math.round(point.y) }))
 );
 const pathClosed = computed(() => customPathClosed(simplifiedPath.value));
-const pathCapacity = computed(() => customMaxTargetsForPath(simplifiedPath.value));
+const pathCapacity = computed(() => Math.max(0, customMaxTargetsForPath(simplifiedPath.value) - distractorCount.value));
 
 const pathD = (points: Point[], close = false) =>
   points.length === 0
@@ -150,8 +155,8 @@ const maxTargets = computed(() =>
   shape.value === "drawn" ? Math.max(CUSTOM_MIN_TARGETS, pathCapacity.value) : CUSTOM_MAX_TARGETS
 );
 
-watch([shape, maxTargets], () => {
-  if (shape.value === "drawn" && rawPath.value.length === 0) return;
+watch([shape, maxTargets, drawLocked], () => {
+  if (shape.value === "drawn" && (!drawLocked.value || rawPath.value.length === 0)) return;
   targetCount.value = Math.min(maxTargets.value, Math.max(minTargets.value, targetCount.value));
 });
 
@@ -164,7 +169,20 @@ const config = computed<CustomLevelConfig>(() => ({
   dynamicSwapMs: dynamicEnabled.value ? dynamicSwapSec.value * 1000 : null
 }));
 
-const error = computed(() => validateCustomConfig(config.value));
+const initialState = JSON.stringify([name.value, config.value]);
+watch(() => JSON.stringify([name.value, config.value]), value => emit("dirty", value !== initialState));
+const changedId = computed(() => props.levelId && props.levelId !== customId(config.value));
+const error = computed(() => {
+  const invalid = validateCustomConfig(config.value);
+  if (invalid || shape.value !== "drawn") return invalid;
+  if (targetCount.value > pathCapacity.value) return "路径过短，请减少干扰项或重画";
+  const points = sampledSmoothPath(targetCount.value + distractorCount.value, simplifiedPath.value, pathClosed.value);
+  if (points.some((p, i) => p.x < 25 || p.x > 975 || p.y < 25 || p.y > 975 ||
+      points.slice(0, i).some(q => Math.hypot(p.x - q.x, p.y - q.y) < 52))) {
+    return "部分数字过近或超出边界，请减少数量或重画";
+  }
+  return null;
+});
 
 const previewSpec = computed<LevelSpec | null>(() => (error.value ? null : buildCustomLevel(config.value, 42)));
 
@@ -172,6 +190,11 @@ const timeQuick = [30, 60, 120, 300];
 
 function save() {
   if (error.value) return;
+  const id = customId(config.value);
+  if (!confirmRename.value && id !== props.levelId && loadCustomLibrary()[id]) {
+    confirmRename.value = true;
+    return;
+  }
   emit("save", { name: name.value.trim() || "未命名关卡", config: config.value });
 }
 </script>
@@ -324,10 +347,11 @@ function save() {
 
         <p v-if="error" class="editor-error" role="alert">{{ error }}</p>
 
+        <p v-if="changedId" class="family-hint">配置已变更，保存后会保留原关卡和成绩。</p>
         <div class="dialog-actions">
-          <button v-if="levelId" type="button" class="btn danger" @click="confirmDelete = true"><Trash2 :size="15" />删除</button>
+          <button v-if="levelId && initial" type="button" class="btn danger" @click="confirmDelete = true"><Trash2 :size="15" />删除</button>
           <button type="button" class="btn" @click="emit('close')">取消</button>
-          <button type="button" class="btn primary" :disabled="!!error" @click="save"><Check :size="16" />保存关卡</button>
+          <button type="button" class="btn primary" :disabled="!!error" @click="save"><Check :size="16" />{{ changedId ? "另存为新关卡" : "保存关卡" }}</button>
         </div>
       </section>
 
@@ -340,6 +364,14 @@ function save() {
       </section>
     </div>
 
+    <ConfirmDialog
+      v-if="confirmRename"
+      title="已有相同配置"
+      message="继续保存会更新本机已有的关卡名称，成绩不会改变。"
+      confirm-label="更新名称"
+      @confirm="save"
+      @cancel="confirmRename = false"
+    />
     <ConfirmDialog
       v-if="confirmDelete"
       title="删除这个自定义关卡？"

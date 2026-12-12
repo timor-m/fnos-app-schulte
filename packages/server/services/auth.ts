@@ -70,6 +70,11 @@ export function deleteAccount(event: H3Event, uid: string) {
     db.prepare("DELETE FROM plays WHERE uid=?").run(uid);
     db.prepare("DELETE FROM bests WHERE uid=?").run(uid);
     db.prepare("DELETE FROM bests_rulesets WHERE uid=?").run(uid);
+    db.prepare("DELETE FROM custom_plays WHERE uid=?").run(uid);
+    db.prepare("DELETE FROM custom_bests WHERE uid=?").run(uid);
+    db.prepare("DELETE FROM tracking_plays WHERE uid=?").run(uid);
+    db.prepare("DELETE FROM tracking_bests WHERE uid=?").run(uid);
+    db.prepare("UPDATE custom_levels SET created_by='' WHERE created_by=?").run(uid);
     db.prepare("DELETE FROM local_accounts WHERE uid=?").run(uid);
     db.prepare("DELETE FROM users WHERE uid=?").run(uid);
     db.exec("COMMIT");

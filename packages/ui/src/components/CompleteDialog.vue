@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Check, Copy, Crown, Download, Home, LoaderCircle
 import { shapeName, type BoardShape } from "../game/levels";
 import type { ScoreSyncStatus } from "../game/api";
 import { formatElapsed, formatPace, rateTime } from "../game/format";
+import ScoreSyncBanner from "./ScoreSyncBanner.vue";
 import { createResultPoster } from "../game/poster";
 
 const props = defineProps<{
@@ -215,32 +216,11 @@ async function shareResult() {
         </div>
       </dl>
 
-      <div v-if="syncStatus !== 'synced'" class="sync-banner" :class="syncStatus" role="status">
-        <LoaderCircle v-if="syncStatus === 'sending'" :size="17" class="sync-spin" />
-        <TriangleAlert v-else :size="17" />
-        <div class="sync-banner-text">
-          <template v-if="syncStatus === 'sending'">
-            <strong>正在同步成绩…</strong>
-          </template>
-          <template v-else-if="syncStatus === 'rejected'">
-            <strong>成绩未能保存</strong>
-            <small>{{ syncError || "本次成绩超出可记录范围" }}</small>
-          </template>
-          <template v-else-if="syncStatus === 'pending'">
-            <strong>成绩已保存在本机</strong>
-            <small>{{ syncError || "联网后自动同步到家庭排行榜" }}</small>
-          </template>
-          <template v-else>
-            <strong>成绩尚未保存</strong>
-            <small>{{ syncError || "请保持页面打开并重试" }}</small>
-          </template>
-        </div>
-        <button v-if="syncStatus === 'pending' || syncStatus === 'unsaved'" class="btn" type="button" @click="emit('retry-sync')">重试同步</button>
-      </div>
+      <ScoreSyncBanner :sync-status="syncStatus" :sync-error="syncError" @retry-sync="emit('retry-sync')" />
       <div class="dialog-actions" :class="hasNext ? 'actions-4' : 'actions-3'">
         <button type="button" class="btn" @click="emit('replay')"><RotateCcw :size="16" />再玩一次</button>
         <button v-if="hasNext" type="button" class="btn primary" @click="emit('next')"><ArrowRight :size="16" />下一关</button>
-        <a v-if="posterUrl" class="btn" :href="posterUrl" :download="`舒尔特训练-第${level}关.png`"><Download :size="16" />保存海报</a>
+        <a v-if="posterUrl" class="btn" :href="posterUrl" :download="level ? `舒尔特训练-第${level}关.png` : '舒尔特训练-自定义挑战.png'"><Download :size="16" />保存海报</a>
         <button v-else type="button" class="btn" :disabled="shareState === 'working'" @click="shareResult">
           <LoaderCircle v-if="shareState === 'working'" :size="16" />
           <Check v-else-if="shareState === 'copied'" :size="16" />
@@ -254,7 +234,7 @@ async function shareResult() {
           {{ returnToPrevious ? "返回" : "返回主页" }}
         </button>
       </div>
-      <img v-if="posterUrl" class="result-poster" :src="posterUrl" :alt="`第 ${level} 关成绩海报，可长按保存`" />
+      <img v-if="posterUrl" class="result-poster" :src="posterUrl" :alt="`${dialogTitle} 成绩海报，可长按保存`" />
     </div>
   </dialog>
 </template>

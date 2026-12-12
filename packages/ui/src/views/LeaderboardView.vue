@@ -26,6 +26,7 @@ const props = defineProps<{
   initialScope: LeaderboardScope;
   initialLevel: number;
   initialCustom?: string | null;
+  initialTracking?: number | null;
 }>();
 
 const emit = defineEmits<{
@@ -33,7 +34,7 @@ const emit = defineEmits<{
   (e: "play-custom", customId: string): void;
   (e: "play-tracking", level: number): void;
   (e: "player", uid: string): void;
-  (e: "state-change", scope: LeaderboardScope, level: number, customId: string | null): void;
+  (e: "state-change", scope: LeaderboardScope, level: number, customId: string | null, tracking: number | null): void;
 }>();
 
 const scope = ref<LeaderboardScope>(props.initialScope);
@@ -48,7 +49,7 @@ const levelEntries = ref<LevelEntry[]>([]);
 const customLevels = ref<FamilyCustomLevel[]>([]);
 const customEntries = ref<LevelEntry[]>([]);
 const trackingOverview = ref<TrackingOverviewItem[]>([]);
-const selectedTracking = ref<number | null>(null);
+const selectedTracking = ref<number | null>(props.initialTracking ?? null);
 const trackingEntries = ref<LevelEntry[]>([]);
 const myCustomBests = ref(loadCustomRecords());
 const levelPickerOpen = ref(false);
@@ -171,21 +172,16 @@ async function load() {
   loading.value = false;
 }
 
-watch([scope, level], () => {
-  emit("state-change", scope.value, level.value, selectedCustom.value);
-  void load();
-});
-watch(selectedCustom, () => {
-  emit("state-change", scope.value, level.value, selectedCustom.value);
-  void load();
-});
-watch(selectedTracking, () => {
-  emit("state-change", scope.value, selectedTracking.value ?? level.value, selectedCustom.value);
+watch([scope, level, selectedCustom, selectedTracking], () => {
+  emit("state-change", scope.value, level.value, selectedCustom.value, selectedTracking.value);
   void load();
 });
 onMounted(() => {
   void load();
-  void fetchMe().then(() => { doneLevels.value = completedLevels(); });
+  void fetchMe().then(() => {
+    doneLevels.value = completedLevels();
+    myCustomBests.value = loadCustomRecords();
+  });
 });
 </script>
 
@@ -249,11 +245,11 @@ onMounted(() => {
 
     <section v-if="scope === 'custom' && !selectedCustom" class="custom-board-list" aria-label="选择自定义关">
       <div v-if="loading" class="board-empty">加载中…</div>
-      <div v-else-if="customLevelsView.length === 0" class="board-empty">
+      <div v-else-if="!loadError && customLevelsView.length === 0" class="board-empty">
         <p>还没有自定义关成绩</p>
         <span>在「游戏 → 自定义关卡」里创建并玩一局即可上榜</span>
       </div>
-      <div v-else class="rank-list">
+      <div v-else-if="!loadError" class="rank-list">
         <button v-for="item in customLevelsView" :key="item.id" type="button" class="rank-row as-button" @click="selectedCustom = item.id">
           <span class="custom-card-preview small" aria-hidden="true">
             <BoardRenderer v-if="item.spec" :spec="item.spec" preview />
@@ -282,16 +278,11 @@ onMounted(() => {
 
     <template v-if="scope === 'custom' && selectedCustom">
       <div v-if="loading" class="board-empty">加载中…</div>
-      <div v-else-if="loadError" class="board-empty board-error">
-        <p>排行榜加载失败</p>
-        <span>请检查网络连接后重试</span>
-        <button type="button" class="btn" @click="load"><RefreshCw :size="15" />重新加载</button>
-      </div>
-      <div v-else-if="customEntries.length === 0" class="board-empty">
+      <div v-else-if="!loadError && customEntries.length === 0" class="board-empty">
         <p>这一关还没有成绩</p>
         <span>成为第一个完成的人</span>
       </div>
-      <section v-else class="rank-list">
+      <section v-else-if="!loadError" class="rank-list">
         <div v-for="entry in customEntries" :key="entry.uid" class="rank-row" :class="{ me: entry.isMe }">
           <span class="rank-num" :class="{ top: entry.rank <= 3 }">{{ entry.rank }}</span>
           <button
@@ -314,11 +305,11 @@ onMounted(() => {
 
     <section v-if="scope === 'tracking' && !selectedTracking" class="custom-board-list" aria-label="追踪关榜">
       <div v-if="loading" class="board-empty">加载中…</div>
-      <div v-else-if="trackingOverview.length === 0" class="board-empty">
+      <div v-else-if="!loadError && trackingOverview.length === 0" class="board-empty">
         <p>还没有追踪关成绩</p>
         <span>在「游戏 → 追踪挑战」里完成一局即可上榜</span>
       </div>
-      <div v-else class="rank-list">
+      <div v-else-if="!loadError" class="rank-list">
         <button v-for="item in trackingOverview" :key="item.level" type="button" class="rank-row as-button" @click="selectedTracking = item.level">
           <Eye :size="16" class="tracking-eye-icon" aria-hidden="true" />
           <span class="rank-name">追踪 · 第 {{ item.level }} 关</span>
@@ -345,16 +336,11 @@ onMounted(() => {
 
     <template v-if="scope === 'tracking' && selectedTracking">
       <div v-if="loading" class="board-empty">加载中…</div>
-      <div v-else-if="loadError" class="board-empty board-error">
-        <p>排行榜加载失败</p>
-        <span>请检查网络连接后重试</span>
-        <button type="button" class="btn" @click="load"><RefreshCw :size="15" />重新加载</button>
-      </div>
-      <div v-else-if="trackingEntries.length === 0" class="board-empty">
+      <div v-else-if="!loadError && trackingEntries.length === 0" class="board-empty">
         <p>这一关还没有成绩</p>
         <span>成为第一个完成的人</span>
       </div>
-      <section v-else class="rank-list">
+      <section v-else-if="!loadError" class="rank-list">
         <div v-for="entry in trackingEntries" :key="entry.uid" class="rank-row" :class="{ me: entry.isMe }">
           <span class="rank-num" :class="{ top: entry.rank <= 3 }">{{ entry.rank }}</span>
           <button
@@ -377,7 +363,7 @@ onMounted(() => {
 
     <div v-if="scope !== 'custom' && scope !== 'tracking' && loading" class="board-empty">加载中…</div>
 
-    <div v-else-if="scope !== 'custom' && loadError" class="board-empty board-error">
+    <div v-else-if="loadError" class="board-empty board-error">
       <p>排行榜加载失败</p>
       <span>请检查网络连接后重试</span>
       <button type="button" class="btn" @click="load"><RefreshCw :size="15" />重新加载</button>
@@ -386,7 +372,7 @@ onMounted(() => {
     <template v-else-if="scope === 'overall'">
       <div v-if="overall.length === 0" class="board-empty">
         <p>还没有家庭成绩</p>
-        <span>完成任意一关即可上榜</span>
+        <span>完成任意经典关卡即可上榜</span>
       </div>
       <section v-else class="overall-list">
         <article
@@ -436,7 +422,7 @@ onMounted(() => {
         <p>这一关还没有成绩</p>
         <span>成为第一个完成的人</span>
       </div>
-      <section v-else class="rank-list">
+      <section v-else-if="!loadError" class="rank-list">
         <div v-for="entry in levelEntries" :key="entry.uid" class="rank-row" :class="{ me: entry.isMe }">
           <span class="rank-num" :class="{ top: entry.rank <= 3 }">{{ entry.rank }}</span>
           <button

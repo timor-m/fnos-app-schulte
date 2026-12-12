@@ -67,5 +67,24 @@ assert.deepEqual(otherPage.plays.map(p => p.playedAt), [1000, 500], "late offlin
 database.exec(`CREATE TRIGGER fail_best BEFORE INSERT ON bests_rulesets BEGIN SELECT RAISE(ABORT, 'test'); END;`);
 assert.throws(() => recordCompletion(database, "legacy-user", { ...attempt, submissionId: "c".repeat(32) }, "v3"));
 assert.equal(database.prepare("SELECT COUNT(*) AS n FROM plays WHERE submission_id = ?").get("c".repeat(32))!.n, 0);
+database.exec("DROP TRIGGER fail_best");
+
+// 旧版本删号后遗留的成绩应清除，其他成员仍能使用同一个配置。
+database.exec(`
+  INSERT INTO custom_levels VALUES ('c12345678', '{}', '本机名称', 'local-deleted', 1);
+  INSERT INTO custom_bests VALUES ('local-deleted', 'c12345678', 1000, 1, 1);
+  INSERT INTO custom_bests VALUES ('legacy-user', 'c12345678', 2000, 1, 1);
+  INSERT INTO tracking_bests VALUES ('local-deleted', 1, 1000, 1, 1);
+  INSERT INTO tracking_plays(uid,level,ms,played_at) VALUES ('local-deleted',1,1000,1);
+  INSERT INTO custom_plays(uid,custom_id,ms,played_at) VALUES ('local-deleted','c12345678',1000,1);
+`);
+initializeSchema(database);
+for (const table of ["tracking_plays", "tracking_bests", "custom_plays", "custom_bests"]) {
+  assert.equal(database.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE uid='local-deleted'`).get()!.n, 0);
+}
+assert.equal(database.prepare("SELECT COUNT(*) AS n FROM custom_bests WHERE uid='legacy-user'").get()!.n, 1);
+const shared = database.prepare("SELECT name, created_by FROM custom_levels WHERE id='c12345678'").get()!;
+assert.equal(shared.name, "");
+assert.equal(shared.created_by, "");
 database.close();
 console.log("database migration test passed: legacy records preserved as v2");

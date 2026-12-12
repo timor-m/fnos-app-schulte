@@ -277,7 +277,12 @@ function scatterGeometry(total: number, seed: number): LayoutGeometry {
   const groupCount = total <= 16 ? 3 : total <= 30 ? 4 : 5;
   const centers = centerSets[groupCount];
   const counts = distributeWeighted(total, centers.map(() => 1), 1);
-  const slots = [
+  // 超过 50 个元素时每组最多 13 格，使用五行菱形排布避免循环复用坐标。
+  const slots = total > 50 ? [
+    [0, -132], [-66, -66], [0, -66], [66, -66],
+    [-132, 0], [-66, 0], [0, 0], [66, 0], [132, 0],
+    [-66, 66], [0, 66], [66, 66], [0, 132]
+  ] : [
     [-84, -84], [0, -84], [84, -84], [-126, 0], [-42, 0],
     [42, 0], [126, 0], [-84, 84], [0, 84], [84, 84]
   ];
@@ -522,7 +527,7 @@ function stableGeometry(shape: BoardShape, total: number, seed: number): LayoutG
   const usable = geometry.points.length === total && geometry.points.every((point) => (
     Number.isFinite(point.x) && Number.isFinite(point.y) && point.x >= 55 && point.x <= 945 && point.y >= 55 && point.y <= 945
   ));
-  if (usable) return geometry;
+  if (usable && new Set(geometry.points.map(p => `${p.x},${p.y}`)).size === total) return geometry;
   return { points: gridPoints(total), guides: [] };
 }
 

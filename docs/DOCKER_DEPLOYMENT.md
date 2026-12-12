@@ -13,7 +13,7 @@ docker compose ps
 默认访问 `http://服务器地址:3333/`，首次账号为 `admin/admin`，登录后应立即修改密码。数据和账号保存在 `schulte-data` 命名卷，或通过 `.env` 设置：
 
 ```dotenv
-SCHULTE_VERSION=1.0.10
+SCHULTE_VERSION=1.1.0
 SCHULTE_PORT=3333
 DATA_HOST_PATH=/mnt/nas/schulte-data
 ```
@@ -72,6 +72,8 @@ docker compose logs --tail=200 schulte
 ```
 
 备份前停止服务，再归档 `schulte-data` 卷或 `DATA_HOST_PATH` 目录。备份包含账号凭据和训练成绩，应限制访问并加密保存。
+
+升级至 1.1.0 前请先备份。新版本会清空旧共享关卡名称，清理已删除本地账号遗留的自定义和追踪成绩，并移除失效的创建者归属。共享布局和本机别名保留。开发版用户请先联网同步成绩。
 
 升级时固定镜像版本：
 

@@ -24,6 +24,7 @@ import {
   customLevelConfig,
   customLevelLeaderboard,
   familyCustomLevels,
+  playActivity,
   recordCompletion,
   recordCustomCompletion,
   recordTrackingCompletion,
@@ -91,6 +92,17 @@ for (const unlock of LAYOUT_UNLOCKS) {
   );
 }
 
+// 每个合法预设都必须有独立的触控位置，尤其是星群超过 50 格的情况。
+for (const { shape } of LAYOUT_UNLOCKS) {
+  for (let n = CUSTOM_MIN_TARGETS_BY_SHAPE[shape]; n <= CUSTOM_MAX_TARGETS; n++) {
+    for (let d = 0; d <= CUSTOM_MAX_DISTRACTORS; d++) {
+      const spec = buildCustomLevel({ shape, path: null, targetCount: n, distractorCount: d, timeLimitMs: null }, 42);
+      assert.equal(new Set(spec.cells.map(c => `${c.x},${c.y}`)).size, n + d, `${shape} ${n}+${d}`);
+      assert.ok(spec.cells.every(c => c.visualRadius > 0 && Number.isFinite(c.x + c.y)));
+    }
+  }
+}
+
 // ---- 手绘路径 ----
 
 const straight: CustomShapePoint[] = [
@@ -98,6 +110,7 @@ const straight: CustomShapePoint[] = [
   { x: 300, y: 500 },
   { x: 500, y: 500 }
 ];
+assert.equal(validateCustomConfig({ shape: "drawn", path: [straight[0], straight[2]], targetCount: 5, distractorCount: 0, timeLimitMs: null }), null);
 assert.equal(customPathLength(straight), 400);
 assert.equal(customMaxTargetsForPath(straight), 5);
 assert.equal(customPathClosed(straight), false);
@@ -128,7 +141,7 @@ assert.notEqual(
   null,
   "路径太短放不下 4 个数字"
 );
-assert.equal(validateCustomConfig({ shape: "drawn", path: null, targetCount: 4, distractorCount: 0, timeLimitMs: null }), "请先手绘一条至少经过 3 个采样点的笔画");
+assert.equal(validateCustomConfig({ shape: "drawn", path: null, targetCount: 4, distractorCount: 0, timeLimitMs: null }), "请先绘制一条完整的路径");
 
 // ---- 构建自定义关卡 ----
 
@@ -207,34 +220,34 @@ const configJson = JSON.stringify(customConfig);
 
 const first = recordCustomCompletion(database, "u1", {
   customId: cid, ms: 30_000, errors: 1, seed: 5, playedAt: 1000, submissionId: "a".repeat(32)
-}, { configJson, name: "扇形挑战" });
+}, { configJson });
 assert.ok(first);
 assert.equal(first.isNewBest, true);
 assert.equal(first.plays, 1);
 assert.equal(first.isLevelBest, true);
 assert.deepEqual(recordCustomCompletion(database, "u1", {
   customId: cid, ms: 30_000, errors: 1, seed: 5, playedAt: 1000, submissionId: "a".repeat(32)
-}, { configJson, name: "扇形挑战" }), first, "相同 submissionId 幂等重放");
+}, { configJson }), first, "相同 submissionId 幂等重放");
 
 const faster = recordCustomCompletion(database, "u2", {
   customId: cid, ms: 25_000, errors: 0, seed: 6, playedAt: 2000, submissionId: "b".repeat(32)
-}, { configJson, name: "" });
+}, { configJson });
 assert.equal(faster.isLevelBest, true);
 assert.equal(faster.levelBest, 25_000);
 
 const slower = recordCustomCompletion(database, "u1", {
   customId: cid, ms: 35_000, errors: 0, seed: 7, playedAt: 3000, submissionId: "d".repeat(32)
-}, { configJson, name: "扇形挑战" });
+}, { configJson });
 assert.equal(slower.isNewBest, false);
 assert.equal(slower.best, 30_000);
 assert.equal(slower.plays, 2);
 
 assert.equal(recordCustomCompletion(database, "u1", {
   customId: cid, ms: 36_000, errors: 0, seed: 7, playedAt: 3000, submissionId: "d".repeat(32)
-}, { configJson, name: "x" }), null, "submissionId 复用不同成绩拒绝");
+}, { configJson }), null, "submissionId 复用不同成绩拒绝");
 
 const stored = customLevelConfig(database, cid);
-assert.equal(stored?.name, "扇形挑战", "首个完成者命名");
+assert.equal(stored?.name, "", "关卡名称仅留在本机");
 
 const board = customLevelLeaderboard(database, cid);
 assert.deepEqual(board.map((row) => row.uid), ["u2", "u1"]);
@@ -242,8 +255,8 @@ assert.deepEqual(board.map((row) => row.rank), [1, 2]);
 
 recordCustomCompletion(database, "u3", {
   customId: cid, ms: 40_000, errors: 2, seed: 8, playedAt: 4000, submissionId: "e".repeat(32)
-}, { configJson, name: "后来的名字" });
-assert.equal(customLevelConfig(database, cid)!.name, "扇形挑战", "注册幂等，名称不被覆盖");
+}, { configJson });
+assert.equal(customLevelConfig(database, cid)!.name, "", "注册幂等，名称不被覆盖");
 
 const family = familyCustomLevels(database);
 assert.equal(family.length, 1);
@@ -253,7 +266,7 @@ assert.equal(family[0].fastestMs, 25_000);
 // 最近成绩合并自定义关：自定义行 id 为负、带名称，游标分页不重复。
 recordCompletion(database, "u1", { level: 3, ms: 9000, errors: 0, seed: 1, playedAt: 5000, submissionId: "f".repeat(32) }, "v3");
 const mixed = recentPlays(database, "u1", 10);
-assert.ok(mixed.plays.some((play) => play.customId === cid && play.customName === "扇形挑战" && play.id < 0));
+assert.ok(mixed.plays.some((play) => play.customId === cid && play.customName === "" && play.id < 0));
 assert.ok(mixed.plays.some((play) => play.level === 3 && !play.customId));
 const pageOne = recentPlays(database, "u1", 1);
 assert.equal(pageOne.plays.length, 1);
@@ -273,6 +286,7 @@ assert.ok(!afterMixed.plays.some((play) => play.id === mixedPage.plays[0].id && 
 const customFirstPage = recentPlays(database, "u1", 1);
 const afterCustomPage = recentPlays(database, "u1", 10, customFirstPage.nextCursor!);
 assert.ok(afterCustomPage.plays.length > 0, "自定义/追踪关的负数游标可继续翻页");
+assert.equal(playActivity(database, "u1").totalPlays, recentPlays(database, "u1", 50).plays.length);
 database.close();
 
 // ---- 难度排序 ----

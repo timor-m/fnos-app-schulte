@@ -14,8 +14,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm test
       - run: npm run test:packaging
       - run: npm run pack:fpk:dev
+      - run: npm run test:smoke
       - name: Read package metadata
         id: package
         run: |

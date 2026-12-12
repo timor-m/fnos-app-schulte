@@ -202,7 +202,7 @@ export async function createResultPoster(data: ResultPosterData): Promise<Blob> 
   );
   centeredText(
     context,
-    `第 ${data.level} 关 · ${data.shapeName}`,
+    data.level === 0 ? `自定义 · ${data.shapeName}` : `第 ${data.level} 关 · ${data.shapeName}`,
     438,
     `700 54px ${FONT}`,
     "#263a2e"
@@ -226,7 +226,12 @@ export async function createResultPoster(data: ResultPosterData): Promise<Blob> 
   drawStat(context, 706, "历史最佳", data.best);
 
   centeredText(context, "从 1 开始，依次找到每一个数字", 995, `500 29px ${FONT}`, "#52645a");
-  drawMiniBoard(context);
+  if (data.level === 0) {
+    centeredText(context, `1  →  ${data.targetCount}`, 1160, `700 84px ${FONT}`, "#07865f");
+    centeredText(context, "自定义挑战", 1245, `500 32px ${FONT}`, "#52645a");
+  } else {
+    drawMiniBoard(context);
+  }
   centeredText(context, "打开飞牛 App · 舒尔特训练", 1352, `600 32px ${FONT}`, "#65766c");
 
   return canvasToBlob(canvas);

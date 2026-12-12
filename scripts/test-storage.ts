@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { firstPlayableLevel, isValidScoreTime, MAX_LEVEL } from "../packages/shared/levels";
 import {
+  loadTrackingRecords, mergeTrackingBestTimes, loadCustomLibrary, saveCustomLevel, loadCustomRecords,
   bestTime, clearAllData, completedLevels, enqueueScore, hasSeenTimedWarmup, highestUnseenLayoutUnlock,
   markLayoutUnlockSeen, markTimedWarmupSeen, mergeBestTimes, nextTrainingLevel, pendingScores,
   rememberRecentPlay, removePendingScore, saveRecord, seenLayoutUnlocks, setScoreOwner
@@ -90,7 +91,8 @@ rememberRecentPlay({ level: 100, playedAt: offline.score.playedAt + 1 });
 assert.equal(nextTrainingLevel(sparse), 101, "newer server history wins over an older pending play");
 removePendingScore(offline.score);
 assert.equal(nextTrainingLevel(sparse), 101, "synced history remains available offline");
-assert.equal(firstPlayableLevel(sparse, 500), 1);
+assert.equal(firstPlayableLevel(sparse, 500), 501);
+assert.equal(firstPlayableLevel(new Set([...sparse, MAX_LEVEL]), MAX_LEVEL), 1);
 assert.equal(firstPlayableLevel(new Set(Array.from({ length: MAX_LEVEL }, (_, i) => i + 1)), 20), MAX_LEVEL);
 setScoreOwner("someone-else");
 assert.equal(nextTrainingLevel(sparse), 1);
@@ -100,4 +102,25 @@ setScoreOwner("resuming");
 assert.equal(nextTrainingLevel(sparse), 150);
 clearAllData();
 assert.equal(nextTrainingLevel(sparse), 1, "clearing cached data removes the remembered cursor");
+setScoreOwner("mixed");
+values.set("schulte:user:mixed:records:v3", JSON.stringify({ 0: 1000, 18: 4000, 22: 8000 }));
+values.set("schulte:tracking-best:42", "11000");
+rememberRecentPlay({ level: 22, playedAt: 100 });
+saveCustomLevel("draft", { name: "草稿", config: { shape: "grid", targetCount: 9, path: null, distractorCount: 0, timeLimitMs: null }, addedAt: 123 });
+mergeTrackingBestTimes([{ level: 7, bestMs: 5500 }]);
+enqueueScore({ ...play, level: 0, tracking: 3 });
+enqueueScore({ ...play, level: 0, custom: "draft" });
+assert.deepEqual([...completedLevels()], [18, 22]);
+assert.equal(nextTrainingLevel(completedLevels()), 23);
+assert.deepEqual(loadTrackingRecords(), { 7: 5500, 3: play.ms });
+setScoreOwner("mixed-other");
+assert.deepEqual(loadTrackingRecords(), {});
+assert.deepEqual(loadCustomLibrary(), {});
+setScoreOwner("mixed");
+clearAllData();
+assert.deepEqual(loadTrackingRecords(), { 3: play.ms });
+assert.equal(loadCustomLibrary().draft.name, "草稿");
+assert.equal(loadCustomRecords().draft, play.ms);
+assert.equal(pendingScores().length, 2);
+assert.equal(completedLevels().size, 0);
 console.log("storage tests passed: account isolation, historic data, pending scores, continuation and layout milestones");

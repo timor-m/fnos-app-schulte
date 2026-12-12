@@ -77,8 +77,9 @@ function activateCell(event: MouseEvent | KeyboardEvent, cell: CellSpec) {
 }
 
 function selectGrid(event: PointerEvent | TouchEvent) {
+  // 最后一击的 pointerdown 可能已经换成结算或热身遮罩，仍须拦截随后的合成点击。
+  if (!props.preview && event.cancelable) event.preventDefault();
   if (!props.active || props.paused || props.preview) return;
-  if (event.cancelable) event.preventDefault();
   const point = eventPoint(event);
   if (!point) return;
   const target = event.target as Element | null;
@@ -89,8 +90,9 @@ function selectGrid(event: PointerEvent | TouchEvent) {
 }
 
 function selectVector(event: PointerEvent | TouchEvent) {
+  // 最后一击的 pointerdown 可能已经换成结算或热身遮罩，仍须拦截随后的合成点击。
+  if (!props.preview && event.cancelable) event.preventDefault();
   if (!props.active || props.paused || props.preview) return;
-  if (event.cancelable) event.preventDefault();
 
   const point = eventPoint(event);
   const svg = event.currentTarget as SVGSVGElement;

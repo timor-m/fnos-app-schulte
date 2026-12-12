@@ -3,10 +3,10 @@ import { fail, ok } from "../../utils/api-response";
 import { getIdentity } from "../../utils/identity";
 import { getDb, upsertUser } from "../../services/db";
 import { recordCompletion, recordCustomCompletion, recordTrackingCompletion } from "../../services/scores";
-import { isValidTrackingLevel } from "../../../shared/tracking";
+import { isValidTrackingLevel, trackingProfile } from "../../../shared/tracking";
 import {
   CURRENT_RULESET,
-  customId,
+  customId, sharedConfigJson,
   isValidLevel,
   isValidScoreTime,
   validateCustomConfig,
@@ -26,7 +26,6 @@ type SubmitBody = {
   seed?: number | null;
   custom?: string;
   config?: CustomLevelConfig;
-  name?: string;
   tracking?: number;
 };
 
@@ -60,6 +59,11 @@ export default defineEventHandler(async (event) => {
     if (!isValidTrackingLevel(trackingLevel)) {
       setResponseStatus(event, 422);
       return fail("追踪关卡超出可记录范围");
+    }
+    const limit = trackingProfile(trackingLevel).totalLimitMs;
+    if (limit !== null && ms > limit) {
+      setResponseStatus(event, 422);
+      return fail("成绩超出了追踪关卡的总限时");
     }
     const result = recordTrackingCompletion(getDb(), identity.uid, {
       level: trackingLevel, ms: Math.round(ms), errors: Math.max(0, Math.round(errors)), seed,
@@ -110,21 +114,18 @@ function submitCustom(
       typeof config !== "object" || config === null) {
     return { ok: false, status: 422, message: "自定义关卡配置无效" };
   }
+  const invalid = validateCustomConfig(config);
+  if (invalid) return { ok: false, status: 422, message: invalid };
   if (customId(config) !== body.custom) {
     return { ok: false, status: 422, message: "自定义关卡配置与编号不一致" };
-  }
-  const invalid = validateCustomConfig(config);
-  if (invalid) {
-    return { ok: false, status: 422, message: invalid };
   }
   if (config.timeLimitMs !== null && ms > config.timeLimitMs + CUSTOM_TIME_GRACE_MS) {
     return { ok: false, status: 422, message: "成绩超出了本关的限时" };
   }
-  const name = typeof body.name === "string" ? body.name.trim().slice(0, 30) : "";
   const result = recordCustomCompletion(getDb(), uid, {
     customId: body.custom, ms: Math.round(ms), errors: Math.max(0, Math.round(errors)), seed,
     submissionId, playedAt
-  }, { configJson: JSON.stringify(config), name });
+  }, { configJson: sharedConfigJson(config) });
   if (!result) {
     return { ok: false, status: 422, message: "提交编号已用于另一条成绩" };
   }

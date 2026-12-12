@@ -352,6 +352,15 @@ function canonicalCustomConfig(config: CustomLevelConfig): string {
 export const CUSTOM_MIN_SWAP_MS = 2000;
 export const CUSTOM_MAX_SWAP_MS = 30_000;
 
+/** 只持久化参与关卡定义的字段，避免把本机名称等附加信息写入家庭共享库。 */
+export function sharedConfigJson(config: CustomLevelConfig): string {
+  const { shape, path, targetCount, distractorCount, timeLimitMs, dynamicSwapMs } = config;
+  return JSON.stringify({
+    shape, targetCount, distractorCount, timeLimitMs, dynamicSwapMs,
+    path: path?.map(({ x, y }) => ({ x, y })) ?? null
+  });
+}
+
 /** 内容寻址 ID：配置相同则 ID 相同（与显示名称无关），家人同配置同榜。 */
 export function customId(config: CustomLevelConfig): string {
   return `c${hashString(canonicalCustomConfig(config)).toString(16).padStart(8, "0")}`;
@@ -361,14 +370,14 @@ export function customId(config: CustomLevelConfig): string {
 export function validateCustomConfig(config: CustomLevelConfig): string | null {
   if (config.shape === "drawn") {
     const path = config.path ?? [];
-    if (path.length < 3) return "请先手绘一条至少经过 3 个采样点的笔画";
-    if (!path.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y) && point.x >= 0 && point.x <= 1000 && point.y >= 0 && point.y <= 1000)) {
+    if (!Array.isArray(path) || path.length < 2 || path.length > 1200) return "请先绘制一条完整的路径";
+    if (!path.every((point) => point && Number.isFinite(point.x) && Number.isFinite(point.y) && point.x >= 0 && point.x <= 1000 && point.y >= 0 && point.y <= 1000)) {
       return "手绘路径坐标超出范围";
     }
     if (customMaxTargetsForPath(path) < CUSTOM_MIN_TARGETS) {
       return "手绘路径太短，无法排下至少 4 个数字，请画长一些";
     }
-  } else if (!Object.prototype.hasOwnProperty.call(CUSTOM_MIN_TARGETS_BY_SHAPE, config.shape)) {
+  } else if (config.path != null || !Object.prototype.hasOwnProperty.call(CUSTOM_MIN_TARGETS_BY_SHAPE, config.shape)) {
     return "未知的图形类型";
   }
 

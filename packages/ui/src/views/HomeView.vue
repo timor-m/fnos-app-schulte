@@ -70,6 +70,7 @@ async function refreshLevels(showStatus = false) {
     if (me) {
       succeeded = true;
       bests.value = loadRecords();
+      customBests.value = loadCustomRecords();
       fastestLevels.value = new Set(me.records.filter((r) => r.isFastest).map((r) => r.level));
     }
     missedUnlock.value = highestUnseenLayoutUnlock(doneLevels.value);
@@ -123,7 +124,7 @@ const levels = computed(() =>
 
 const nextProfile = computed(() => levelProfileForLevel(nextLevel.value));
 
-/** 集星总数：由每关最佳成绩换算，满星 3 × 500 */
+/** 集星总数：由每关最佳成绩换算，满星 3 × 600 */
 const totalStars = computed(() => levels.value.reduce((sum, item) => sum + item.stars, 0));
 
 function playMissedUnlock() {
@@ -224,7 +225,7 @@ function customStars(entry: { best: number | null; config: CustomLevelConfig }):
 
 const customEntries = computed(() =>
   Object.entries(customLibrary.value)
-    .sort(([, a], [, b]) => a.addedAt - b.addedAt)
+    .sort(([, a], [, b]) => compareCustomDifficulty(a.config, b.config) || a.addedAt - b.addedAt)
     .map(([id, entry], index) => {
       const familyInfo = familyCustomMap.value.get(id);
       const best = customBests.value[id] ?? null;
@@ -470,18 +471,11 @@ onBeforeUnmount(() => {
             <span class="custom-cell-preview" aria-hidden="true">
               <BoardRenderer v-if="entry.spec" :spec="entry.spec" preview />
             </span>
-            <span class="lc-bottom" :class="{ 'lc-counts': entry.best === null }">
-              <template v-if="entry.best !== null">
-                <span class="lc-result">{{ formatElapsed(entry.best) }}</span>
-                <span v-if="entry.isFastest" class="lc-fastest" title="我的成绩为本关最快" aria-label="本关最快">
-                  <Medal :size="14" :stroke-width="2.2" />
-                </span>
-              </template>
-              <template v-else>
-                <span>{{ entry.config.targetCount }} 数字</span>
-                <Timer v-if="entry.config.timeLimitMs" :size="11" class="lc-timer" aria-hidden="true" />
-                <span v-if="entry.config.distractorCount" class="lc-distractors">{{ entry.config.distractorCount }} 干扰项</span>
-              </template>
+            <span class="custom-cell-title">{{ entry.name }}</span>
+            <span class="custom-cell-info">{{ describeCustomConfig(entry.config) }}</span>
+            <span v-if="entry.best !== null" class="lc-bottom">
+              <span class="lc-result">{{ formatElapsed(entry.best) }}</span>
+              <Medal v-if="entry.isFastest" :size="14" aria-label="本关最快" />
             </span>
           </button>
         </article>
@@ -505,7 +499,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <p class="home-tip">自定义关成绩同样计入家庭排行榜（排行榜 → 自定义）；修改配置会生成新关卡，历史纪录保留。</p>
+      <p class="home-tip">关卡按难度排列。修改配置会另存为新关卡，原关卡和成绩保留。</p>
     </template>
 
     <div v-if="lockTip" class="toast" role="status"><Lock :size="14" />{{ lockTip }}</div>

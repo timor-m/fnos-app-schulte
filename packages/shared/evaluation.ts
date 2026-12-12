@@ -35,7 +35,7 @@ export function evaluationScore(input: EvaluationInput): number {
 
 export function evaluate(input: EvaluationInput): Evaluation {
   const score = evaluationScore(input);
-  let current = LEVELS[0];
+  let current: typeof LEVELS[number] = LEVELS[0];
   for (const level of LEVELS) {
     if (score >= level.min) current = level;
   }

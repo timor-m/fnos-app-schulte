@@ -162,6 +162,14 @@ export function initializeSchema(database: DatabaseSync): void {
       PRIMARY KEY (uid, level)
     );
     CREATE INDEX IF NOT EXISTS idx_tracking_bests_level ON tracking_bests(level, best_ms);
+
+    -- 旧版本删除本地账号时只清理了经典成绩。保留共享配置，移除失效归属。
+    DELETE FROM custom_plays WHERE uid LIKE 'local-%' AND uid NOT IN (SELECT uid FROM users);
+    DELETE FROM custom_bests WHERE uid LIKE 'local-%' AND uid NOT IN (SELECT uid FROM users);
+    DELETE FROM tracking_plays WHERE uid LIKE 'local-%' AND uid NOT IN (SELECT uid FROM users);
+    DELETE FROM tracking_bests WHERE uid LIKE 'local-%' AND uid NOT IN (SELECT uid FROM users);
+    UPDATE custom_levels SET created_by='' WHERE created_by LIKE 'local-%' AND created_by NOT IN (SELECT uid FROM users);
+    UPDATE custom_levels SET name='' WHERE name <> '';
   `);
 }
 

@@ -1,7 +1,9 @@
-import { firstPlayableLevel, LAYOUT_UNLOCKS, type CustomLevelConfig, type LayoutUnlock, type Ruleset } from "./levels";
+import { isValidTrackingLevel } from "../../../shared/tracking";
+import { isValidLevel, firstPlayableLevel, LAYOUT_UNLOCKS, type CustomLevelConfig, type LayoutUnlock, type Ruleset } from "./levels";
 
 const SETTINGS_KEY = "schulte:settings:v2";
-const RECENT_PLAY_KEY = "recent-play:v3";
+const RECENT_PLAY_KEY = "recent-play:classic";
+const TRACKING_RECORDS_KEY = "tracking-records:v1";
 const CUSTOM_LIBRARY_KEY = "custom-levels:v1";
 const CUSTOM_RECORDS_KEY = "custom-records:v1";
 let owner: string | null = null;
@@ -50,8 +52,11 @@ function writeJson(key: string | null, value: unknown): boolean {
 
 export function loadRecords(ruleset: Ruleset = "v3"): Record<string, number> {
   const records = readJson(accountKey(`records:${ruleset}`), {} as Record<string, number>);
+  for (const key of Object.keys(records)) {
+    if (!isValidLevel(Number(key))) delete records[key];
+  }
   if (ruleset === "v3") {
-    for (const play of pendingScores()) {
+    for (const play of pendingScores().filter(isClassic)) {
       records[play.level] = Math.min(records[play.level] ?? Infinity, play.ms);
     }
   }
@@ -63,7 +68,7 @@ export function mergeBestTimes(records: Array<{ level: number; bestMs: number }>
   const bests = readJson(key, {} as Record<string, number>);
   let changed = false;
   for (const { level, bestMs } of records) {
-    if (bestMs < (bests[level] ?? Infinity)) {
+    if (isValidLevel(level) && bestMs < (bests[level] ?? Infinity)) {
       bests[level] = bestMs;
       changed = true;
     }
@@ -72,7 +77,11 @@ export function mergeBestTimes(records: Array<{ level: number; bestMs: number }>
 }
 
 export function completedLevels(records = loadRecords()): Set<number> {
-  return new Set(Object.keys(records).map(Number));
+  return new Set(Object.keys(records).map(Number).filter(isValidLevel));
+}
+
+function isClassic(play: PendingScore) {
+  return !play.tracking && !play.custom && isValidLevel(play.level);
 }
 
 type RecentPlay = { level: number; playedAt: number };
@@ -88,7 +97,7 @@ export function rememberRecentPlay(play: RecentPlay, uid = owner): void {
 
 export function nextTrainingLevel(doneLevels: ReadonlySet<number>): number {
   const saved = readJson<RecentPlay | null>(accountKey(RECENT_PLAY_KEY), null);
-  const pendingAll = pendingScores();
+  const pendingAll = pendingScores().filter(isClassic);
   const pending = pendingAll.length > 0 ? pendingAll[pendingAll.length - 1] : undefined;
   const recent = pending && (!saved || pending.playedAt >= saved.playedAt) ? pending : saved;
   return firstPlayableLevel(doneLevels, recent?.level);
@@ -131,10 +140,9 @@ export type PendingScore = {
   errors: number;
   seed: number | null;
   playedAt: number;
-  /** 自定义关卡：id、配置与显示名随成绩一起提交，服务端重算校验。 */
+  /** 自定义关卡：仅提交 id 和配置，服务端重算校验。 */
   custom?: string;
   config?: CustomLevelConfig;
-  name?: string;
   /** 追踪关卡：关卡号（1-500）。 */
   tracking?: number;
 };
@@ -247,10 +255,31 @@ export function saveCustomRecord(id: string, ms: number): boolean {
   return true;
 }
 
+export function loadTrackingRecords(): Record<number, number> {
+  const records = readJson<Record<number, number>>(accountKey(TRACKING_RECORDS_KEY), {});
+  for (const { tracking, ms } of pendingScores()) {
+    if (tracking && isValidTrackingLevel(tracking)) records[tracking] = Math.min(records[tracking] ?? Infinity, ms);
+  }
+  return records;
+}
+
+export function mergeTrackingBestTimes(records: Array<{ level: number; bestMs: number }>) {
+  const key = accountKey(TRACKING_RECORDS_KEY);
+  const bests = readJson<Record<number, number>>(key, {});
+  let changed = false;
+  for (const { level, bestMs } of records) {
+    if (isValidTrackingLevel(level) && bestMs < (bests[level] ?? Infinity)) {
+      bests[level] = bestMs;
+      changed = true;
+    }
+  }
+  if (changed) writeJson(key, bests);
+}
+
 export function clearAllData(): void {
   if (!owner) return;
   // 待同步成绩是唯一的训练流水，清理缓存后仍需补传。
-  for (const suffix of ["records:v2", "records:v3", RECENT_PLAY_KEY, "layout-unlocks:v3", "timed-warmup:v3", CUSTOM_LIBRARY_KEY, CUSTOM_RECORDS_KEY]) {
+  for (const suffix of ["records:v2", "records:v3", RECENT_PLAY_KEY, "layout-unlocks:v3", "timed-warmup:v3", TRACKING_RECORDS_KEY, CUSTOM_RECORDS_KEY, "recent-play:v3"]) {
     const key = accountKey(suffix)!;
     temporaryValues.delete(key);
     try { localStorage.removeItem(key); } catch { /* ignore */ }

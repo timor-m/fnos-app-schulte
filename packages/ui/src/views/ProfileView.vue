@@ -201,7 +201,7 @@ function relativeTime(ts: number): string {
       <section class="me-stats">
         <div class="me-stat">
           <strong class="mono">{{ me.summary.completed }}</strong>
-          <small>已通关</small>
+          <small>经典通关</small>
         </div>
         <div class="me-stat">
           <strong class="mono">{{ me.summary.totalPlays }}</strong>
@@ -213,7 +213,7 @@ function relativeTime(ts: number): string {
         </div>
         <div class="me-stat">
           <strong class="mono">{{ me.summary.completed > 0 ? formatElapsed(me.summary.avgBestMs) : "--" }}</strong>
-          <small>平均成绩</small>
+          <small>经典平均</small>
         </div>
       </section>
 

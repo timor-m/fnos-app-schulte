@@ -18,6 +18,8 @@ import {
   MAX_LEVEL,
   TIMED_FROM_LEVEL,
   buildCustomLevel,
+  compareCustomDifficulty,
+  customShapeLabel,
   buildLevel,
   isValidScoreTime,
   layoutUnlockAfter,
@@ -41,6 +43,7 @@ import {
   type PendingScore,
   markLayoutUnlockSeen,
   saveCustomRecord,
+  saveCustomLevel,
   saveRecord,
   seenLayoutUnlocks,
   type GameSettings
@@ -56,7 +59,7 @@ import {
   playTick,
   unlockAudio
 } from "../game/sound";
-import { fetchCustomBoard, fetchCustomLevelConfig, fetchLevelBoard, syncScore, type ScoreSyncStatus } from "../game/api";
+import { publishCustomLevel, fetchCustomBoard, fetchCustomLevelConfig, fetchLevelBoard, syncScore, type ScoreSyncStatus } from "../game/api";
 import CompleteDialog from "../components/CompleteDialog.vue";
 import FailDialog from "../components/FailDialog.vue";
 import BoardRenderer from "../components/BoardRenderer.vue";
@@ -95,6 +98,36 @@ const nextCustomId = ref<string | null>(null);
 const customConfig = ref<CustomLevelConfig | null>(null);
 const customName = ref("");
 const customMissing = ref(false);
+const customLoadFailed = ref(false);
+const remoteOnly = ref(false);
+const sharing = ref(false);
+const shareFailed = ref(false);
+let shareErrorTimer: number | undefined;
+
+async function loadSharedLevel(id: string) {
+  customLoadFailed.value = customMissing.value = false;
+  try {
+    const remote = await fetchCustomLevelConfig(id);
+    if (!remote) {
+      customMissing.value = true;
+      return;
+    }
+    customConfig.value = remote.config;
+    customName.value = remote.name || "家人分享的关卡";
+    remoteOnly.value = true;
+  } catch {
+    customLoadFailed.value = true;
+  }
+}
+
+function editCustom() {
+  if (!customIdValue || !customConfig.value) return;
+  if (remoteOnly.value) {
+    saveCustomLevel(customIdValue, { config: customConfig.value, name: customName.value, addedAt: Date.now() });
+    remoteOnly.value = false;
+  }
+  emit("edit-custom", customIdValue);
+}
 const currentSeed = ref(props.seed ?? randomSeed());
 const spec = computed<LevelSpec | null>(() => {
   if (customIdValue) {
@@ -112,7 +145,7 @@ let swapTimer: number | null = null;
 
 function stopSwap() {
   if (swapTimer !== null) {
-    window.clearInterval(swapTimer);
+    window.clearTimeout(swapTimer);
     swapTimer = null;
   }
 }
@@ -164,7 +197,12 @@ function scheduleSwap() {
   stopSwap();
   const interval = customConfig.value?.dynamicSwapMs ?? dynamicSwapMsForLevel(props.level);
   if (!interval || practicing.value || !started.value || paused.value || finished.value || failed.value) return;
-  swapTimer = window.setInterval(shuffleOnce, interval);
+  const activeMs = accumulated + performance.now() - startedAt;
+  const delay = Math.max(0, (swapCount.value + 1) * interval - activeMs);
+  swapTimer = window.setTimeout(() => {
+    shuffleOnce();
+    scheduleSwap();
+  }, delay);
 }
 
 const target = ref(1);
@@ -399,7 +437,7 @@ function finish() {
     best.value = customBestTime(customIdValue);
     const queued = enqueueScore({
       level: 0, ms, errors: errors.value, seed: currentSeed.value,
-      custom: customIdValue, config: customConfig.value, name: customName.value
+      custom: customIdValue, config: customConfig.value
     });
     currentResult = queued.score;
     resultPersisted = queued.persisted;
@@ -503,12 +541,25 @@ function confirmReset() {
 }
 
 async function share() {
+  if (!spec.value || sharing.value) return;
+  if (customIdValue && customConfig.value) {
+    sharing.value = true;
+    shareFailed.value = false;
+    const published = await publishCustomLevel(customIdValue, customConfig.value).catch(() => false);
+    sharing.value = false;
+    if (!published) {
+      shareFailed.value = true;
+      window.clearTimeout(shareErrorTimer);
+      shareErrorTimer = window.setTimeout(() => { shareFailed.value = false; }, 3500);
+      return;
+    }
+  }
   const url = customIdValue
     ? props.customShareUrl?.(customIdValue, currentSeed.value) ?? ""
     : props.shareUrl(props.level, currentSeed.value, props.ruleset);
   const distractorText = spec.value && spec.value.distractorCount > 0 ? ` + ${spec.value.distractorCount} 个干扰项` : "";
   const text = customIdValue
-    ? `我在「舒尔特训练」自建关卡「${customName.value || "自定义关卡"}」（${total.value} 个数字${distractorText}）等你挑战：${url}`
+    ? `我在「舒尔特训练」自定义关卡「${customShapeLabel(customConfig.value!.shape)}」（${total.value} 个数字${distractorText}）等你挑战：${url}`
     : `我在「舒尔特训练」第 ${props.level} 关（${shapeLabel.value}，${spec.value?.targetCount ?? total.value} 个数字${distractorText}）等你挑战：${url}`;
   try {
     await navigator.clipboard.writeText(text);
@@ -583,24 +634,18 @@ onMounted(() => {
   if (customIdValue) {
     const library = loadCustomLibrary();
     const local = library[customIdValue];
-    // 按创建顺序（与列表序号一致）的下一个自定义关，用于通关后的「下一关」递进。
-    const sorted = Object.entries(library).sort(([, a], [, b]) => a.addedAt - b.addedAt);
+    // 按难度顺序（与列表序号一致）的下一个自定义关，用于通关后的「下一关」递进。
+    const sorted = Object.entries(library).sort(([, a], [, b]) => compareCustomDifficulty(a.config, b.config) || a.addedAt - b.addedAt);
     const currentIndex = sorted.findIndex(([id]) => id === customIdValue);
     nextCustomId.value = currentIndex >= 0 ? sorted[currentIndex + 1]?.[0] ?? null : null;
     if (local) {
       customConfig.value = local.config;
       customName.value = local.name;
     } else {
-      void fetchCustomLevelConfig(customIdValue).then((remote) => {
-        if (remote) {
-          customConfig.value = remote.config;
-          customName.value = remote.name || "家人分享的关卡";
-        } else {
-          customMissing.value = true;
-        }
-      });
+      void loadSharedLevel(customIdValue);
     }
     void fetchCustomBoard(customIdValue).then((data) => {
+      best.value = customBestTime(customIdValue);
       const fetchedBest = data?.entries[0]?.bestMs ?? null;
       if (fetchedBest !== null && (levelBest.value === null || fetchedBest < levelBest.value)) {
         levelBest.value = fetchedBest;
@@ -622,6 +667,7 @@ onMounted(() => {
   document.addEventListener("visibilitychange", onVisibilityChange);
 });
 onBeforeUnmount(() => {
+  window.clearTimeout(shareErrorTimer);
   stopTimer();
   stopSwap();
   cancelTapSound();
@@ -643,7 +689,7 @@ onBeforeUnmount(() => {
         <div class="hud-title">
           <template v-if="customIdValue">
             <strong>{{ customName || "自定义关卡" }}</strong>
-            <small>
+            <small v-if="spec">
               自定义 · {{ total }} 个数字
               <template v-if="spec?.distractorCount"> + {{ spec.distractorCount }} 个干扰项</template>
               <template v-if="timeLimit !== null"> · 限时</template>
@@ -665,7 +711,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="hud-stats">
+      <div v-if="spec" class="hud-stats">
         <div class="stat" :class="{ countdown: timeLimit !== null, critical: timeCritical }">
           <small><Timer :size="12" />{{ timeLimit !== null ? "剩余时间" : "已用时间" }}</small>
           <strong class="mono">{{ timeLimit !== null ? formatCountdown(remaining!) : formatElapsed(elapsed) }}</strong>
@@ -684,7 +730,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="hud-actions">
+      <div v-if="spec" class="hud-actions">
         <button v-if="practicing" class="btn" type="button" @click="endWarmup(false)">结束热身</button>
         <button v-else class="icon-btn" type="button" aria-label="重新排版" title="重新排版（换一套排布与配色）" @click="requestReset('shuffle')">
           <Shuffle :size="20" />
@@ -711,20 +757,25 @@ onBeforeUnmount(() => {
         >
           <RotateCcw :size="20" />
         </button>
-        <button ref="shareButton" class="icon-btn" type="button" aria-label="分享本关" title="分享本关" @click="share">
+        <button ref="shareButton" :disabled="sharing" class="icon-btn" type="button" aria-label="分享本关" title="分享本关" @click="share">
           <Check v-if="shared" :size="20" :stroke-width="2.4" />
           <Share2 v-else :size="20" />
         </button>
       </div>
     </section>
 
-    <div class="progress-track" role="progressbar" aria-label="已完成的数字" :aria-valuenow="target - 1" :aria-valuemax="total">
+    <div v-if="shareFailed" class="toast" role="alert">关卡分享失败，请检查连接后重试</div>
+    <div v-if="spec" class="progress-track" role="progressbar" aria-label="已完成的数字" :aria-valuenow="target - 1" :aria-valuemax="total">
       <div class="progress-fill" :style="{ width: `${progressRatio}%` }"></div>
     </div>
 
     <section class="board-wrap">
       <div v-if="!spec" class="board-shell board-loading" role="status">
-        <template v-if="customMissing">
+        <template v-if="customLoadFailed">
+          <p class="ready-title">关卡加载失败，请检查网络</p>
+          <button class="btn" type="button" @click="loadSharedLevel(customIdValue!)">重新加载</button>
+        </template>
+        <template v-else-if="customMissing">
           <p class="ready-title">未找到这个自定义关卡</p>
           <p class="ready-hint">它可能已被清理，请重新向对方索取分享链接。</p>
           <button type="button" class="btn" @click="emit('exit')">返回主页</button>
@@ -754,9 +805,9 @@ onBeforeUnmount(() => {
             v-if="customIdValue"
             type="button"
             class="custom-edit-entry"
-            @click="emit('edit-custom', customIdValue)"
+            @click="editCustom"
           >
-            <Pencil :size="13" />编辑此关
+            <Pencil :size="13" />{{ remoteOnly ? "保存到本机并编辑" : "编辑此关" }}
           </button>
         </div>
         <div v-if="paused" class="pause-mask">

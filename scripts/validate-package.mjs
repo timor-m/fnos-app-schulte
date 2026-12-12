@@ -7,6 +7,8 @@ import { join, resolve } from "node:path";
 const rootDir = resolve(new URL("..", import.meta.url).pathname);
 const packageDir = join(rootDir, ".fnos-build", "package");
 const template = JSON.parse(readFileSync(join(rootDir, "template.config.json"), "utf8"));
+const { version } = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8"));
+const lock = JSON.parse(readFileSync(join(rootDir, "package-lock.json"), "utf8"));
 const errors = [];
 
 function check(condition, message) {
@@ -78,6 +80,9 @@ if (existsSync(manifestPath)) {
 }
 
 check(manifest.appname === template.appName, "manifest.appname does not match template config");
+check(lock.version === version && lock.packages[""].version === version, "package-lock.json version mismatch");
+check(manifest.version === version && manifest.sub_version === version + ".0", "manifest version mismatch");
+check(manifest.desc === template.appDescription, "manifest description mismatch");
 check(manifest.source === "thirdparty", "manifest.source must be thirdparty");
 check(manifest.os_min_version === template.osMinVersion, "manifest.os_min_version is missing or stale");
 check(manifest.ctl_stop === "true", "service applications must expose lifecycle controls");

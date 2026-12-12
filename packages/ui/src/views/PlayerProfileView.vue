@@ -131,7 +131,7 @@ onBeforeUnmount(() => observer?.disconnect());
       <section class="me-stats player-stats" aria-label="玩家统计">
         <div class="me-stat">
           <strong class="mono">{{ player.summary.completed }}</strong>
-          <small>通关数</small>
+          <small>经典通关</small>
         </div>
         <div class="me-stat">
           <strong class="mono">{{ player.summary.totalPlays }}</strong>
@@ -147,7 +147,7 @@ onBeforeUnmount(() => observer?.disconnect());
         </div>
         <div class="me-stat">
           <strong class="mono">{{ player.summary.completed ? formatElapsed(player.summary.avgBestMs) : "--" }}</strong>
-          <small>平均最佳</small>
+          <small>经典平均</small>
         </div>
       </section>
 

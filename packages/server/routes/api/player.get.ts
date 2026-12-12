@@ -2,7 +2,7 @@ import { defineEventHandler, getQuery, setResponseStatus } from "h3";
 import { fail, ok } from "../../utils/api-response";
 import { getIdentity } from "../../utils/identity";
 import { getDb } from "../../services/db";
-import { mergedOverallRankForUser, mergedRecordsForUser, recentPlays } from "../../services/scores";
+import { mergedOverallRankForUser, mergedRecordsForUser, recentPlays, playActivity } from "../../services/scores";
 import { LEVEL_BANDS } from "../../../shared/levels";
 
 const RECENT_PLAYS_PAGE_SIZE = 15;
@@ -27,15 +27,7 @@ export default defineEventHandler((event) => {
   const identity = getIdentity(event);
   const records = mergedRecordsForUser(db, uid);
   const totalBestMs = records.reduce((sum, record) => sum + record.bestMs, 0);
-  const totalPlays = records.reduce((sum, record) => sum + record.plays, 0);
-  const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
-  const activity = db
-    .prepare(
-      `SELECT COUNT(CASE WHEN played_at >= ? THEN 1 END) AS weekPlays,
-              MAX(played_at) AS lastActive
-       FROM (SELECT played_at FROM plays WHERE uid = ? UNION ALL SELECT played_at FROM custom_plays WHERE uid = ?)`
-    )
-    .get(weekAgo, uid, uid) as { weekPlays: number; lastActive: number | null };
+  const activity = playActivity(db, uid);
 
   const completedLevels = new Set(records.map((record) => record.level));
   const bands = LEVEL_BANDS.map((band) => {
@@ -56,7 +48,7 @@ export default defineEventHandler((event) => {
     summary: {
       rank: mergedOverallRankForUser(db, uid),
       completed: records.length,
-      totalPlays,
+      totalPlays: activity.totalPlays,
       avgBestMs: records.length > 0 ? Math.round(totalBestMs / records.length) : 0,
       weekPlays: activity.weekPlays,
       fastestCount: records.filter((record) => record.isFastest).length,

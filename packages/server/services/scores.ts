@@ -195,6 +195,18 @@ export function recentPlays(db: DatabaseSync, uid: string, limit: number, cursor
   return { plays, nextCursor: rows.length > limit ? plays[plays.length - 1].id : null };
 }
 
+export function playActivity(db: DatabaseSync, uid: string) {
+  return db.prepare(
+    `SELECT COUNT(*) AS totalPlays, COUNT(CASE WHEN played_at >= ? THEN 1 END) AS weekPlays,
+            MAX(played_at) AS lastActive
+     FROM (SELECT played_at FROM plays WHERE uid = ?
+           UNION ALL SELECT played_at FROM custom_plays WHERE uid = ?
+           UNION ALL SELECT played_at FROM tracking_plays WHERE uid = ?)`
+  ).get(Date.now() - 7 * 86400000, uid, uid, uid) as {
+    totalPlays: number; weekPlays: number; lastActive: number | null
+  };
+}
+
 // ---- 自定义关卡 ----
 
 export function customLevelConfig(database: DatabaseSync, customId: string): { id: string; config: string; name: string } | null {
@@ -204,18 +216,17 @@ export function customLevelConfig(database: DatabaseSync, customId: string): { i
   return row ?? null;
 }
 
-/** 首次有人在该配置下完成时注册关卡（内容寻址，幂等）。 */
-function registerCustomLevel(
+/** 首次分享或通关时注册关卡（内容寻址，幂等）。 */
+export function registerCustomLevel(
   database: DatabaseSync,
   customId: string,
   configJson: string,
-  name: string,
   uid: string,
   createdAt: number
 ): void {
   database
     .prepare("INSERT OR IGNORE INTO custom_levels (id, config, name, created_by, created_at) VALUES (?, ?, ?, ?, ?)")
-    .run(customId, configJson, name, uid, createdAt);
+    .run(customId, configJson, "", uid, createdAt);
 }
 
 export function customBestForUser(
@@ -273,11 +284,11 @@ export function familyCustomLevels(database: DatabaseSync): Array<Record<string,
 export function recordCustomCompletion(  db: DatabaseSync,
   uid: string,
   play: { customId: string; ms: number; errors: number; seed: number | null; playedAt: number; submissionId: string | null },
-  level: { configJson: string; name: string }
+  level: { configJson: string }
 ) {
   db.exec("BEGIN IMMEDIATE");
   try {
-    registerCustomLevel(db, play.customId, level.configJson, level.name, uid, play.playedAt);
+    registerCustomLevel(db, play.customId, level.configJson, uid, play.playedAt);
     const previous = customBestForUser(db, uid, play.customId);
     const isNewBest = previous.bestMs === null || play.ms < previous.bestMs;
     const insert = db.prepare(

@@ -1,6 +1,7 @@
 import {
   mergeBestTimes,
   mergeCustomBestTimes,
+  mergeTrackingBestTimes,
   pendingScores,
   rememberRecentPlay,
   removePendingScore,
@@ -8,7 +9,7 @@ import {
   type PendingScore
 } from "./storage";
 
-import type { CustomLevelConfig } from "./levels";
+import { customShapeLabel, type CustomLevelConfig } from "./levels";
 
 // 以构建期确定的网关前缀为基准拼接 API 地址：
 // 不能用 "./api/" 相对当前页面 URL 解析——fnOS 桌面入口的 iframe 地址不带尾斜杠时，
@@ -42,7 +43,7 @@ export type PlayItem = {
   ms: number;
   errors: number;
   playedAt: number;
-  /** 自定义关成绩：id 与首个完成者命名（系统关为 null）。 */
+  /** 自定义关成绩：id 与兼容旧版的标题字段（系统关为 null）。 */
   customId?: string | null;
   customName?: string | null;
 };
@@ -82,6 +83,9 @@ export type MeData = {
   };
   records: Array<{ level: number; bestMs: number; plays: number; isFastest: boolean }>;
   bands: Array<{ name: string; from: number; to: number; done: number; total: number }>;
+  trackingRecords: Array<{ level: number; bestMs: number }>;
+  customRecords: Array<{ id: string; bestMs: number }>;
+  recentClassic: { level: number; playedAt: number } | null;
   recentPlays: PlayItem[];
   /** 最近成绩下一页游标，null 表示没有更多 */
   playsCursor: number | null;
@@ -92,7 +96,9 @@ export async function fetchMe(): Promise<MeData | null> {
   const data = await get<MeData>("me");
   if (!uid || uid !== scoreOwner() || data?.user.uid !== uid) return null;
   mergeBestTimes(data.records);
-  if (data.recentPlays?.[0]) rememberRecentPlay(data.recentPlays[0]);
+  mergeCustomBestTimes(data.customRecords ?? []);
+  mergeTrackingBestTimes(data.trackingRecords ?? []);
+  if (data.recentClassic) rememberRecentPlay(data.recentClassic);
   return data;
 }
 
@@ -207,20 +213,41 @@ export async function fetchCustomBoard(customId: string): Promise<CustomBoard | 
 export type FamilyCustomLevel = {
   id: string;
   name: string;
-  config: unknown;
+  config: CustomLevelConfig;
   players: number;
   fastestMs: number;
   lastPlayedAt: number;
 };
 
-export function fetchFamilyCustomLevels(): Promise<{ levels: FamilyCustomLevel[] } | null> {
-  return get<{ levels: FamilyCustomLevel[] }>("custom-levels");
+function sharedTitle(config: CustomLevelConfig) {
+  const parts = [customShapeLabel(config.shape), `${config.targetCount} 个数字`];
+  if (config.distractorCount) parts.push(`${config.distractorCount} 个干扰项`);
+  if (config.timeLimitMs) parts.push(`${config.timeLimitMs / 1000}s`);
+  if (config.dynamicSwapMs) parts.push(`每 ${config.dynamicSwapMs / 1000}s 重排`);
+  return parts.join(" · ");
+}
+
+export async function fetchFamilyCustomLevels(): Promise<{ levels: FamilyCustomLevel[] } | null> {
+  const data = await get<{ levels: FamilyCustomLevel[] }>("custom-levels");
+  if (!data) return null;
+  return { levels: data.levels.map(row => ({ ...row, name: sharedTitle(row.config) })) };
 }
 
 export type RemoteCustomLevel = { id: string; name: string; config: CustomLevelConfig };
 
-export function fetchCustomLevelConfig(id: string): Promise<RemoteCustomLevel | null> {
-  return get<RemoteCustomLevel>(`custom-level?id=${encodeURIComponent(id)}`);
+export async function fetchCustomLevelConfig(id: string): Promise<RemoteCustomLevel | null> {
+  const response = await fetch(apiUrl(`custom-level?id=${encodeURIComponent(id)}`));
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("关卡加载失败");
+  const { data } = await response.json() as Envelope<RemoteCustomLevel>;
+  return { ...data, name: sharedTitle(data.config) };
+}
+
+export async function publishCustomLevel(id: string, config: CustomLevelConfig) {
+  const response = await fetch(apiUrl("custom-level"), {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, config })
+  });
+  return response.ok && (await response.json()).data?.id === id;
 }
 
 export type TrackingBoard = { entries: LevelEntry[]; viewerUid: string; personalBestMs: number | null };
@@ -271,7 +298,7 @@ async function sendScore(score: PendingScore): Promise<SyncResult> {
     const res = await fetch(apiUrl("records"), {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(score)
+      body: JSON.stringify({ ...score, name: undefined })
     });
     if (res.status === 422 || res.status === 409) {
       const message = await responseError(res, `提交被拒绝（${res.status}）`);
@@ -284,6 +311,7 @@ async function sendScore(score: PendingScore): Promise<SyncResult> {
     if (!json.ok) return { error: "服务器未能保存成绩，请重试", terminal: false };
     if (score.uid === scoreOwner()) {
       if (score.custom) mergeCustomBestTimes([{ id: score.custom, bestMs: json.data.best }]);
+      else if (score.tracking) mergeTrackingBestTimes([{ level: score.tracking, bestMs: json.data.best }]);
       else mergeBestTimes([{ level: score.level, bestMs: json.data.best }]);
     }
     if (!score.custom && !score.tracking) rememberRecentPlay(score, score.uid);
