@@ -20,6 +20,14 @@ export default defineEventHandler((event) => {
     return;
   }
   if (!origin) return;
+  // fnOS 网关（尤其手机 WebView）代理后，内层 requestURL 与公网 origin 天然不同，
+  // 与上方 feedback 分支的 gateway 豁免保持一致：只拒绝明确的跨站请求。
+  if (getAppConfig().accessMode === "gateway") {
+    if (getHeader(event, "sec-fetch-site") === "cross-site" || !URL.canParse(origin)) {
+      throw createError({ statusCode: 403, statusMessage: "跨站请求被拒绝" });
+    }
+    return;
+  }
   try {
     if (new URL(origin).origin !== getRequestURL(event).origin) {
       throw createError({ statusCode: 403, statusMessage: "跨站请求被拒绝" });

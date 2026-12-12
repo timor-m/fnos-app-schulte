@@ -8,7 +8,7 @@ function keepFocus(event: KeyboardEvent) {
     'button:enabled, a[href], input:enabled, select:enabled, textarea:enabled, [tabindex="0"]'
   )).filter(el => el.getClientRects().length && el.closest("dialog") === panel);
   const first = controls[0];
-  const last = controls.at(-1);
+  const last = controls[controls.length - 1];
   if (event.shiftKey && document.activeElement === first) {
     event.preventDefault();
     last?.focus();

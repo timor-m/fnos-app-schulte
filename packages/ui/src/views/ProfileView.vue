@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
-import { ChevronRight, MessageSquare, Play, TrendingUp } from "lucide-vue-next";
+import { ChevronRight, Crown, Eye, MessageSquare, PenLine, Play, TrendingUp } from "lucide-vue-next";
 import { fetchMe, fetchMyPlays, syncPendingScores, type MeData, type PlayItem } from "../game/api";
-import { MAX_LEVEL, shapeForLevel } from "../game/levels";
-import { formatElapsed } from "../game/format";
-import { completedLevels, nextTrainingLevel, pendingScores } from "../game/storage";
+import { MAX_LEVEL, levelProfileForLevel, shapeForLevel } from "../game/levels";
+import { formatElapsed, rateTime } from "../game/format";
+import { evaluate, EVALUATION_LEVELS } from "../../../shared/evaluation";
+import { completedLevels, loadCustomLibrary, nextTrainingLevel, pendingScores } from "../game/storage";
 import { loadFeedbackNotifications, unreadFeedback } from "../feedback/notifications";
 import ShapeIcon from "../components/ShapeIcon.vue";
 
@@ -14,6 +15,26 @@ const emit = defineEmits<{
 }>();
 
 const me = ref<MeData | null>(null);
+const thresholdLevels = EVALUATION_LEVELS;
+const evaluation = computed(() => {
+  if (!me.value) return evaluate({ classicCompleted: 0, classicStars: 0, customCompleted: 0, trackingCompleted: 0 });
+  const records = me.value.records;
+  const stars = records.reduce((sum, record) => {
+    const profile = levelProfileForLevel(record.level);
+    return sum + rateTime(record.bestMs, profile.targetCount, profile.timeLimitMs).stars;
+  }, 0);
+  return evaluate({
+    classicCompleted: records.length,
+    classicStars: stars,
+    customCompleted: me.value.summary.customCompleted ?? 0,
+    trackingCompleted: me.value.summary.trackingCompleted ?? 0
+  });
+});
+const customLibrary = loadCustomLibrary();
+function customPlayName(play: PlayItem): string {
+  if (play.customId === "tracking") return `追踪 · 第 ${play.level} 关`;
+  return (play.customId && customLibrary[play.customId]?.name) || play.customName || "自定义关卡";
+}
 const done = ref(completedLevels());
 const nextLevel = computed(() => nextTrainingLevel(done.value));
 const continueLabel = computed(() => done.value.size === MAX_LEVEL ? "再次挑战" : "继续训练");
@@ -123,13 +144,38 @@ function relativeTime(ts: number): string {
 
 <template>
   <main class="me-page">
-    <section v-if="me && !loading" class="me-hero">
-      <span class="avatar big" :style="avatarStyle">{{ initial }}</span>
-      <div class="me-id">
-        <h1>{{ me.user.username }}</h1>
-        <p v-if="me.user.guest">本机体验身份 · 安装到 fnOS 后自动使用 NAS 账号</p>
-        <p v-else>家庭成员</p>
+    <section v-if="me && !loading" class="me-hero" :data-level="evaluation.title">
+      <div class="hero-top">
+        <span class="avatar big" :style="avatarStyle">{{ initial }}</span>
+        <div class="me-id">
+          <h1>{{ me.user.username }}</h1>
+          <p v-if="me.user.guest">本机体验身份 · 安装到 fnOS 后自动使用 NAS 账号</p>
+          <p v-else>家庭成员</p>
+        </div>
+        <div class="hero-evaluation">
+          <div class="eval-badge"><strong><Crown :size="16" />{{ evaluation.title }}</strong></div>
+          <strong class="eval-score">评价积分 {{ evaluation.score }} 分</strong>
+        </div>
       </div>
+      <div class="eval-progress">
+        <div class="eval-track"><span :style="{ width: `${evaluation.ratio * 100}%` }"></span></div>
+        <div class="eval-range">
+          <span>{{ evaluation.title }} · {{ evaluation.currentMin.toLocaleString() }}</span>
+          <span v-if="evaluation.nextTitle">{{ evaluation.nextTitle }} · {{ evaluation.nextScore!.toLocaleString() }}</span>
+          <span v-else>已满级</span>
+        </div>
+        <small v-if="evaluation.nextTitle">距 {{ evaluation.nextTitle }} 还差 {{ (evaluation.nextScore! - evaluation.score).toLocaleString() }} 分</small>
+        <small v-else>已达最高评价</small>
+      </div>
+      <details class="eval-threshold">
+        <summary>查看称号门槛</summary>
+        <ul>
+          <li v-for="item in thresholdLevels" :key="item.title" :class="{ current: item.title === evaluation.title }">
+            {{ item.title }} · {{ item.min.toLocaleString() }} 分
+          </li>
+        </ul>
+      </details>
+
       <button
         type="button"
         class="btn primary me-continue"
@@ -198,9 +244,11 @@ function relativeTime(ts: number): string {
         <div v-else class="play-list">
           <div v-for="play in plays" :key="play.id" class="play-row">
             <span class="play-shape">
-              <ShapeIcon :shape="shapeForLevel(play.level)" :size="16" />
+              <Eye v-if="play.customId === 'tracking'" :size="16" />
+              <PenLine v-else-if="play.customId" :size="16" />
+              <ShapeIcon v-else :shape="shapeForLevel(play.level)" :size="16" />
             </span>
-            <span class="play-level">第 {{ play.level }} 关</span>
+            <span class="play-level">{{ play.customId ? customPlayName(play) : `第 ${play.level} 关` }}</span>
             <span class="play-ms mono">{{ formatElapsed(play.ms) }}</span>
             <span class="play-err" :class="{ clean: play.errors === 0 }">
               {{ play.errors === 0 ? "零失误" : `失误 ${play.errors}` }}

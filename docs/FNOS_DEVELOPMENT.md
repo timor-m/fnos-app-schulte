@@ -159,7 +159,7 @@ gatewaySocket=app.sock
 - 64px 下主体清晰
 - 视觉主体使用符合系统风格的圆角和留白
 
-入口使用 `app/ui/images/icon_{0}.png`。模板校验 64px 和 256px 文件存在且尺寸正确。
+入口使用 `app/ui/images/icon_256.png`，避免小尺寸图标被放大。模板校验 64px 和 256px 文件存在且尺寸正确。
 
 ## 9. 本地与设备验证
 

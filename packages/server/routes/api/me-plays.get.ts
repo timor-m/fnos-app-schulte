@@ -13,7 +13,8 @@ export default defineEventHandler((event) => {
   const cursor = Number(query.cursor);
   const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, Number(query.limit) || DEFAULT_PAGE_SIZE));
 
-  if (!Number.isInteger(cursor) || cursor < 1) {
+  // 游标是 (played_at, id) 元组中的记录 id：自定义关与追踪关使用负数 id，必须允许。
+  if (!Number.isInteger(cursor)) {
     return fail("无效的游标");
   }
 

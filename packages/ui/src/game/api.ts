@@ -1,4 +1,14 @@
-import { mergeBestTimes, pendingScores, rememberRecentPlay, removePendingScore, scoreOwner, type PendingScore } from "./storage";
+import {
+  mergeBestTimes,
+  mergeCustomBestTimes,
+  pendingScores,
+  rememberRecentPlay,
+  removePendingScore,
+  scoreOwner,
+  type PendingScore
+} from "./storage";
+
+import type { CustomLevelConfig } from "./levels";
 
 // 以构建期确定的网关前缀为基准拼接 API 地址：
 // 不能用 "./api/" 相对当前页面 URL 解析——fnOS 桌面入口的 iframe 地址不带尾斜杠时，
@@ -26,7 +36,16 @@ async function get<T>(path: string): Promise<T | null> {
 
 export type Identity = { uid: string; username: string; guest: boolean };
 
-export type PlayItem = { id: number; level: number; ms: number; errors: number; playedAt: number };
+export type PlayItem = {
+  id: number;
+  level: number;
+  ms: number;
+  errors: number;
+  playedAt: number;
+  /** 自定义关成绩：id 与首个完成者命名（系统关为 null）。 */
+  customId?: string | null;
+  customName?: string | null;
+};
 
 export type OverallEntry = {
   uid: string;
@@ -58,6 +77,8 @@ export type MeData = {
     totalBestMs: number;
     avgBestMs: number;
     weekPlays: number;
+    customCompleted: number;
+    trackingCompleted: number;
   };
   records: Array<{ level: number; bestMs: number; plays: number; isFastest: boolean }>;
   bands: Array<{ name: string; from: number; to: number; done: number; total: number }>;
@@ -172,6 +193,47 @@ export async function fetchLevelBoard(level: number) {
   return board;
 }
 
+export type CustomBoard = { entries: LevelEntry[]; viewerUid: string; personalBestMs: number | null };
+
+export async function fetchCustomBoard(customId: string): Promise<CustomBoard | null> {
+  const uid = scoreOwner();
+  const board = await get<CustomBoard>(`leaderboard?custom=${encodeURIComponent(customId)}`);
+  if (uid && uid === scoreOwner() && board?.viewerUid === uid && typeof board.personalBestMs === "number") {
+    mergeCustomBestTimes([{ id: customId, bestMs: board.personalBestMs }]);
+  }
+  return board;
+}
+
+export type FamilyCustomLevel = {
+  id: string;
+  name: string;
+  config: unknown;
+  players: number;
+  fastestMs: number;
+  lastPlayedAt: number;
+};
+
+export function fetchFamilyCustomLevels(): Promise<{ levels: FamilyCustomLevel[] } | null> {
+  return get<{ levels: FamilyCustomLevel[] }>("custom-levels");
+}
+
+export type RemoteCustomLevel = { id: string; name: string; config: CustomLevelConfig };
+
+export function fetchCustomLevelConfig(id: string): Promise<RemoteCustomLevel | null> {
+  return get<RemoteCustomLevel>(`custom-level?id=${encodeURIComponent(id)}`);
+}
+
+export type TrackingBoard = { entries: LevelEntry[]; viewerUid: string; personalBestMs: number | null };
+export type TrackingOverviewItem = { level: number; players: number; fastestMs: number; lastPlayedAt: number };
+
+export function fetchTrackingBoard(level: number): Promise<TrackingBoard | null> {
+  return get<TrackingBoard>(`leaderboard?tracking=${level}`);
+}
+
+export function fetchTrackingOverview(): Promise<{ levels: TrackingOverviewItem[] } | null> {
+  return get<{ levels: TrackingOverviewItem[] }>("leaderboard?tracking=");
+}
+
 export type SubmitResult = {
   best: number;
   isNewBest: boolean;
@@ -181,7 +243,8 @@ export type SubmitResult = {
 };
 
 export type ScoreSyncStatus = "sending" | "synced" | "pending" | "unsaved" | "rejected";
-type SyncResult = SubmitResult | "rejected" | null;
+export type SyncError = { error: string; terminal: boolean };
+type SyncResult = SubmitResult | SyncError | null;
 
 const submissions = new Map<string, Promise<SyncResult>>();
 
@@ -194,6 +257,15 @@ export function syncScore(score: PendingScore): Promise<SyncResult> {
   return request;
 }
 
+async function responseError(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = await res.json() as { error?: { message?: string } };
+    return body.error?.message || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 async function sendScore(score: PendingScore): Promise<SyncResult> {
   try {
     const res = await fetch(apiUrl("records"), {
@@ -201,15 +273,20 @@ async function sendScore(score: PendingScore): Promise<SyncResult> {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(score)
     });
-    if (res.status === 422) {
-      removePendingScore(score);
-      return "rejected";
+    if (res.status === 422 || res.status === 409) {
+      const message = await responseError(res, `提交被拒绝（${res.status}）`);
+      // 409 是账号不一致：保留待同步成绩，切回原账号仍可补传。
+      if (res.status === 422) removePendingScore(score);
+      return { error: message, terminal: true };
     }
-    if (!res.ok) return null;
+    if (!res.ok) return { error: `服务器返回 ${res.status}，请稍后重试`, terminal: false };
     const json = (await res.json()) as Envelope<SubmitResult>;
-    if (!json.ok) return null;
-    if (score.uid === scoreOwner()) mergeBestTimes([{ level: score.level, bestMs: json.data.best }]);
-    rememberRecentPlay(score, score.uid);
+    if (!json.ok) return { error: "服务器未能保存成绩，请重试", terminal: false };
+    if (score.uid === scoreOwner()) {
+      if (score.custom) mergeCustomBestTimes([{ id: score.custom, bestMs: json.data.best }]);
+      else mergeBestTimes([{ level: score.level, bestMs: json.data.best }]);
+    }
+    if (!score.custom && !score.tracking) rememberRecentPlay(score, score.uid);
     removePendingScore(score);
     return json.data;
   } catch {

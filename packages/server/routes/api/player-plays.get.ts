@@ -17,7 +17,7 @@ export default defineEventHandler((event) => {
     setResponseStatus(event, 400);
     return fail("无效的玩家");
   }
-  if (!Number.isInteger(cursor) || cursor < 1) {
+  if (!Number.isInteger(cursor)) {
     setResponseStatus(event, 400);
     return fail("无效的游标");
   }

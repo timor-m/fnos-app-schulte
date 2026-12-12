@@ -8,7 +8,9 @@ import { createResultPoster } from "../game/poster";
 
 const props = defineProps<{
   level: number;
-  shape: BoardShape;
+  shape: BoardShape | "drawn";
+  /** 自定义模式传入时替代「第 N 关 · 图形」标题。 */
+  title?: string;
   targetCount: number;
   timeLimitMs: number | null;
   timeMs: number;
@@ -16,6 +18,8 @@ const props = defineProps<{
   best: number | null;
   isNewBest: boolean;
   syncStatus: ScoreSyncStatus;
+  /** 服务端返回的具体失败原因（配置不一致、身份不符、HTTP 状态等）。 */
+  syncError?: string;
   levelBest: number | null;
   isLevelBest: boolean;
   hasNext: boolean;
@@ -41,6 +45,8 @@ onBeforeUnmount(() => {
   if (shareResetTimer !== null) window.clearTimeout(shareResetTimer);
 });
 const rating = computed(() => rateTime(props.timeMs, props.targetCount, props.timeLimitMs));
+const shapeLabel = computed(() => (props.shape === "drawn" ? "手绘图形" : shapeName(props.shape)));
+const dialogTitle = computed(() => props.title ?? `第 ${props.level} 关 · ${shapeLabel.value}`);
 
 const starLabel = computed(() => ["继续加油", "表现出色", "眼疾手快"][rating.value.stars - 1]);
 
@@ -90,7 +96,7 @@ async function shareResult() {
   try {
     const poster = createResultPoster({
       level: props.level,
-      shapeName: shapeName(props.shape),
+      shapeName: shapeLabel.value,
       targetCount: props.targetCount,
       time: formatElapsed(props.timeMs),
       errors: props.errors,
@@ -156,7 +162,7 @@ async function shareResult() {
       </aside>
 
       <p class="dialog-eyebrow">{{ isNewBest ? "新纪录" : "闯关成功" }}</p>
-      <h2>第 {{ level }} 关 · {{ shapeName(shape) }}</h2>
+      <h2>{{ dialogTitle }}</h2>
 
       <div class="stars" :aria-label="`${rating.stars} 星评价`">
         <span
@@ -209,13 +215,28 @@ async function shareResult() {
         </div>
       </dl>
 
-      <p v-if="syncStatus !== 'synced'" class="score-sync-status" role="status">
-        <span v-if="syncStatus === 'sending'">正在同步成绩…</span>
-        <span v-else-if="syncStatus === 'rejected'">本次用时超出排行榜记录范围。</span>
-        <span v-else-if="syncStatus === 'pending'">成绩已保存在本机，联网后自动同步。</span>
-        <span v-else>成绩尚未保存，请保持页面打开并重试。</span>
+      <div v-if="syncStatus !== 'synced'" class="sync-banner" :class="syncStatus" role="status">
+        <LoaderCircle v-if="syncStatus === 'sending'" :size="17" class="sync-spin" />
+        <TriangleAlert v-else :size="17" />
+        <div class="sync-banner-text">
+          <template v-if="syncStatus === 'sending'">
+            <strong>正在同步成绩…</strong>
+          </template>
+          <template v-else-if="syncStatus === 'rejected'">
+            <strong>成绩未能保存</strong>
+            <small>{{ syncError || "本次成绩超出可记录范围" }}</small>
+          </template>
+          <template v-else-if="syncStatus === 'pending'">
+            <strong>成绩已保存在本机</strong>
+            <small>{{ syncError || "联网后自动同步到家庭排行榜" }}</small>
+          </template>
+          <template v-else>
+            <strong>成绩尚未保存</strong>
+            <small>{{ syncError || "请保持页面打开并重试" }}</small>
+          </template>
+        </div>
         <button v-if="syncStatus === 'pending' || syncStatus === 'unsaved'" class="btn" type="button" @click="emit('retry-sync')">重试同步</button>
-      </p>
+      </div>
       <div class="dialog-actions" :class="hasNext ? 'actions-4' : 'actions-3'">
         <button type="button" class="btn" @click="emit('replay')"><RotateCcw :size="16" />再玩一次</button>
         <button v-if="hasNext" type="button" class="btn primary" @click="emit('next')"><ArrowRight :size="16" />下一关</button>

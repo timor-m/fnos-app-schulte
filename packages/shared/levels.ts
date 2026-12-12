@@ -1,4 +1,5 @@
-export const MAX_LEVEL = 500;
+export const MAX_LEVEL = 600;
+export const DYNAMIC_FROM_LEVEL = 501;
 export const TIMED_FROM_LEVEL = 101;
 export const SEQUENTIAL_FROM_LEVEL = TIMED_FROM_LEVEL;
 export const CURRENT_RULESET = "v3" as const;
@@ -54,8 +55,18 @@ export const LEVEL_BANDS: LevelBand[] = [
   { name: "大师", from: 71, to: 100 },
   { name: "骨灰", from: 101, to: 200 },
   { name: "地狱", from: 201, to: 350 },
-  { name: "传说", from: 351, to: 500 }
+  { name: "传说", from: 351, to: 500 },
+  { name: "神话", from: 501, to: 600 }
 ];
+
+/** 经典动态关：501 起定时全量重排（含飞行动效），间隔随关卡收紧；静态关返回 null。 */
+export function dynamicSwapMsForLevel(level: number): number | null {
+  if (level < DYNAMIC_FROM_LEVEL) return null;
+  if (level <= 525) return 10_000;
+  if (level <= 550) return 8_000;
+  if (level <= 575) return 6_000;
+  return 5_000;
+}
 
 export const LAYOUT_UNLOCKS: LayoutUnlock[] = [
   { level: 1, afterLevel: null, shape: "grid", name: "方格" },
@@ -97,6 +108,8 @@ const ADVANCED_TIME_START_LEVEL = 200;
 const ADVANCED_START_PER_TARGET_MS = 1900;
 const ADVANCED_END_PER_TARGET_MS = 1400;
 const DISTRACTOR_TIME_BONUS_MS = 150;
+/** 限时曲线按 500 关归一化：扩关不改变既有关卡限时，501+ 沿用同一斜率继续收紧。 */
+const ADVANCED_TIME_SPAN_LEVELS = 300;
 
 const shapeCache: BoardShape[] = [];
 
@@ -240,7 +253,7 @@ export function cellCountForLevel(level: number, ruleset: Ruleset = CURRENT_RULE
 }
 
 export function levelBand(level: number): string {
-  return (LEVEL_BANDS.find((item) => level >= item.from && level <= item.to) ?? LEVEL_BANDS.at(-1)!).name;
+  return (LEVEL_BANDS.find((item) => level >= item.from && level <= item.to) ?? LEVEL_BANDS[LEVEL_BANDS.length - 1]).name;
 }
 
 export function isLevelUnlocked(level: number, doneLevels: ReadonlySet<number>): boolean {
@@ -257,6 +270,133 @@ export function firstPlayableLevel(doneLevels: ReadonlySet<number>, afterLevel =
     if (!doneLevels.has(level) && isLevelUnlocked(level, doneLevels)) return level;
   }
   return MAX_LEVEL;
+}
+
+// ---- 自定义关卡 ----
+
+export type CustomShapePoint = { x: number; y: number };
+export type CustomLevelShape = BoardShape | "drawn";
+
+/** 自定义关卡配置（不含名称；内容寻址 ID 只由这些字段决定）。 */
+export type CustomLevelConfig = {
+  shape: CustomLevelShape;
+  /** shape 为 "drawn" 时必填：手绘单笔画路径（1000×1000 坐标系，顺序即笔画顺序）。 */
+  path: CustomShapePoint[] | null;
+  targetCount: number;
+  distractorCount: number;
+  timeLimitMs: number | null;
+  /** 动态玩法：每 N 毫秒交换两个未完成格子的数字；null 为静态。 */
+  dynamicSwapMs?: number | null;
+};
+
+export const CUSTOM_MIN_TARGETS = 4;
+export const CUSTOM_MAX_TARGETS = 49;
+export const CUSTOM_MAX_DISTRACTORS = 12;
+export const CUSTOM_MIN_TIME_LIMIT_MS = 10_000;
+export const CUSTOM_MAX_TIME_LIMIT_MS = 600_000;
+/** 手绘路径上每个数字沿路径所需的最小弧长。 */
+export const CUSTOM_PATH_UNIT = 80;
+
+/** distributeWeighted 各形状的最小容纳点数（见 packages/ui/src/game/levels.ts）。 */
+export const CUSTOM_MIN_TARGETS_BY_SHAPE: Record<BoardShape, number> = {
+  grid: 4,
+  hex: 4,
+  radial: 7,
+  spiral: 4,
+  scatter: 4,
+  triangle: 4,
+  wave: 4,
+  fan: 8,
+  orbit: 7,
+  diamond: 4,
+  petal: 7,
+  track: 8,
+  snake: 4
+};
+
+export function customPathLength(path: CustomShapePoint[]): number {
+  let length = 0;
+  for (let index = 1; index < path.length; index += 1) {
+    length += Math.hypot(path[index].x - path[index - 1].x, path[index].y - path[index - 1].y);
+  }
+  return length;
+}
+
+/** 首尾距离不超过该阈值时视为闭合笔画，数字沿路径环绕排布。 */
+export const CUSTOM_PATH_CLOSE_THRESHOLD = 60;
+
+export function customPathClosed(path: CustomShapePoint[]): boolean {
+  if (path.length < 3) return false;
+  const first = path[0];
+  const last = path[path.length - 1];
+  return Math.hypot(first.x - last.x, first.y - last.y) <= CUSTOM_PATH_CLOSE_THRESHOLD;
+}
+
+/** 手绘路径能容纳的最大目标数。 */
+export function customMaxTargetsForPath(path: CustomShapePoint[]): number {
+  return Math.min(CUSTOM_MAX_TARGETS, Math.floor(customPathLength(path) / CUSTOM_PATH_UNIT));
+}
+
+function canonicalCustomConfig(config: CustomLevelConfig): string {
+  return JSON.stringify({
+    shape: config.shape,
+    path: config.path ? config.path.map((point) => [Math.round(point.x), Math.round(point.y)]) : null,
+    targetCount: config.targetCount,
+    distractorCount: config.distractorCount,
+    timeLimitMs: config.timeLimitMs,
+    // 仅动态配置包含该键：保证旧静态配置的 canonical 与 ID 完全不变。
+    ...(config.dynamicSwapMs ? { dynamicSwapMs: config.dynamicSwapMs } : {})
+  });
+}
+
+export const CUSTOM_MIN_SWAP_MS = 2000;
+export const CUSTOM_MAX_SWAP_MS = 30_000;
+
+/** 内容寻址 ID：配置相同则 ID 相同（与显示名称无关），家人同配置同榜。 */
+export function customId(config: CustomLevelConfig): string {
+  return `c${hashString(canonicalCustomConfig(config)).toString(16).padStart(8, "0")}`;
+}
+
+/** 校验自定义关卡配置，返回错误文案；合法时返回 null。客户端编辑器与服务端共用。 */
+export function validateCustomConfig(config: CustomLevelConfig): string | null {
+  if (config.shape === "drawn") {
+    const path = config.path ?? [];
+    if (path.length < 3) return "请先手绘一条至少经过 3 个采样点的笔画";
+    if (!path.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y) && point.x >= 0 && point.x <= 1000 && point.y >= 0 && point.y <= 1000)) {
+      return "手绘路径坐标超出范围";
+    }
+    if (customMaxTargetsForPath(path) < CUSTOM_MIN_TARGETS) {
+      return "手绘路径太短，无法排下至少 4 个数字，请画长一些";
+    }
+  } else if (!Object.prototype.hasOwnProperty.call(CUSTOM_MIN_TARGETS_BY_SHAPE, config.shape)) {
+    return "未知的图形类型";
+  }
+
+  const minTargets = config.shape === "drawn"
+    ? CUSTOM_MIN_TARGETS
+    : CUSTOM_MIN_TARGETS_BY_SHAPE[config.shape as BoardShape];
+  if (!Number.isInteger(config.targetCount) || config.targetCount < minTargets || config.targetCount > CUSTOM_MAX_TARGETS) {
+    return `${config.shape === "drawn" ? "手绘" : "该图形"}至少需要 ${minTargets} 个数字，最多 ${CUSTOM_MAX_TARGETS} 个`;
+  }
+  if (config.shape === "drawn" && config.path && config.targetCount > customMaxTargetsForPath(config.path)) {
+    return "数字数量超过手绘路径可容纳的上限，请减少数字或画长一些";
+  }
+  if (!Number.isInteger(config.distractorCount) || config.distractorCount < 0 || config.distractorCount > CUSTOM_MAX_DISTRACTORS) {
+    return `干扰项数量需在 0 到 ${CUSTOM_MAX_DISTRACTORS} 之间`;
+  }
+  if (config.timeLimitMs !== null) {
+    if (!Number.isInteger(config.timeLimitMs) ||
+        config.timeLimitMs < CUSTOM_MIN_TIME_LIMIT_MS || config.timeLimitMs > CUSTOM_MAX_TIME_LIMIT_MS) {
+      return `限时需在 ${CUSTOM_MIN_TIME_LIMIT_MS / 1000} 秒到 ${CUSTOM_MAX_TIME_LIMIT_MS / 60000} 分钟之间`;
+    }
+  }
+  if (config.dynamicSwapMs != null) {
+    if (!Number.isInteger(config.dynamicSwapMs) ||
+        config.dynamicSwapMs < CUSTOM_MIN_SWAP_MS || config.dynamicSwapMs > CUSTOM_MAX_SWAP_MS) {
+      return `动态交换间隔需在 ${CUSTOM_MIN_SWAP_MS / 1000} 秒到 ${CUSTOM_MAX_SWAP_MS / 1000} 秒之间`;
+    }
+  }
+  return null;
 }
 
 export function timeLimitForLevel(
@@ -277,7 +417,7 @@ export function timeLimitForLevel(
       : level < 200
         ? 2000
         : ADVANCED_START_PER_TARGET_MS
-          - ((level - ADVANCED_TIME_START_LEVEL) / (MAX_LEVEL - ADVANCED_TIME_START_LEVEL))
+          - ((level - ADVANCED_TIME_START_LEVEL) / ADVANCED_TIME_SPAN_LEVELS)
             * (ADVANCED_START_PER_TARGET_MS - ADVANCED_END_PER_TARGET_MS);
   const distractorBonus = level >= ADVANCED_TIME_START_LEVEL
     ? distractorCountForLevel(level, ruleset) * DISTRACTOR_TIME_BONUS_MS

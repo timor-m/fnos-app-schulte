@@ -1,7 +1,9 @@
-import { firstPlayableLevel, LAYOUT_UNLOCKS, type LayoutUnlock, type Ruleset } from "./levels";
+import { firstPlayableLevel, LAYOUT_UNLOCKS, type CustomLevelConfig, type LayoutUnlock, type Ruleset } from "./levels";
 
 const SETTINGS_KEY = "schulte:settings:v2";
 const RECENT_PLAY_KEY = "recent-play:v3";
+const CUSTOM_LIBRARY_KEY = "custom-levels:v1";
+const CUSTOM_RECORDS_KEY = "custom-records:v1";
 let owner: string | null = null;
 const temporaryValues = new Map<string, string>();
 
@@ -86,7 +88,8 @@ export function rememberRecentPlay(play: RecentPlay, uid = owner): void {
 
 export function nextTrainingLevel(doneLevels: ReadonlySet<number>): number {
   const saved = readJson<RecentPlay | null>(accountKey(RECENT_PLAY_KEY), null);
-  const pending = pendingScores().at(-1);
+  const pendingAll = pendingScores();
+  const pending = pendingAll.length > 0 ? pendingAll[pendingAll.length - 1] : undefined;
   const recent = pending && (!saved || pending.playedAt >= saved.playedAt) ? pending : saved;
   return firstPlayableLevel(doneLevels, recent?.level);
 }
@@ -128,9 +131,15 @@ export type PendingScore = {
   errors: number;
   seed: number | null;
   playedAt: number;
+  /** 自定义关卡：id、配置与显示名随成绩一起提交，服务端重算校验。 */
+  custom?: string;
+  config?: CustomLevelConfig;
+  name?: string;
+  /** 追踪关卡：关卡号（1-500）。 */
+  tracking?: number;
 };
 
-export function enqueueScore(play: Pick<PendingScore, "level" | "ms" | "errors" | "seed">) {
+export function enqueueScore(play: Pick<PendingScore, "level" | "ms" | "errors" | "seed"> & Partial<PendingScore>) {
   if (!owner) throw new Error("需要确认账号后才能保存成绩");
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   const submissionId = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -182,10 +191,66 @@ export function markTimedWarmupSeen(): void {
   writeJson(accountKey("timed-warmup:v3"), true);
 }
 
+// ---- 自定义关卡库（本地，无上限；成绩同步走 custom_plays/custom_bests）----
+
+export type CustomLevelEntry = { name: string; config: CustomLevelConfig; addedAt: number };
+
+/** 本地关卡库：键为内容寻址 ID。 */
+export function loadCustomLibrary(): Record<string, CustomLevelEntry> {
+  const library = readJson<unknown>(accountKey(CUSTOM_LIBRARY_KEY), {});
+  if (typeof library !== "object" || library === null || Array.isArray(library)) return {};
+  return library as Record<string, CustomLevelEntry>;
+}
+
+export function saveCustomLevel(id: string, entry: CustomLevelEntry): void {
+  const library = loadCustomLibrary();
+  library[id] = entry;
+  writeJson(accountKey(CUSTOM_LIBRARY_KEY), library);
+}
+
+export function removeCustomLevel(id: string): void {
+  const library = loadCustomLibrary();
+  if (!Object.prototype.hasOwnProperty.call(library, id)) return;
+  delete library[id];
+  writeJson(accountKey(CUSTOM_LIBRARY_KEY), library);
+}
+
+export function loadCustomRecords(): Record<string, number> {
+  const records = readJson(accountKey(CUSTOM_RECORDS_KEY), {} as Record<string, number>);
+  for (const play of pendingScores()) {
+    if (play.custom) records[play.custom] = Math.min(records[play.custom] ?? Infinity, play.ms);
+  }
+  return records;
+}
+
+export function mergeCustomBestTimes(records: Array<{ id: string; bestMs: number }>) {
+  const key = accountKey(CUSTOM_RECORDS_KEY);
+  const bests = readJson(key, {} as Record<string, number>);
+  let changed = false;
+  for (const { id, bestMs } of records) {
+    if (bestMs < (bests[id] ?? Infinity)) {
+      bests[id] = bestMs;
+      changed = true;
+    }
+  }
+  if (changed) writeJson(key, bests);
+}
+
+export function customBestTime(id: string): number | null {
+  return loadCustomRecords()[id] ?? null;
+}
+
+export function saveCustomRecord(id: string, ms: number): boolean {
+  const previous = customBestTime(id);
+  if (previous !== null && previous <= ms) return false;
+  mergeCustomBestTimes([{ id, bestMs: ms }]);
+  return true;
+}
+
 export function clearAllData(): void {
   if (!owner) return;
   // 待同步成绩是唯一的训练流水，清理缓存后仍需补传。
-  for (const suffix of ["records:v2", "records:v3", RECENT_PLAY_KEY, "layout-unlocks:v3", "timed-warmup:v3"]) {
+  for (const suffix of ["records:v2", "records:v3", RECENT_PLAY_KEY, "layout-unlocks:v3", "timed-warmup:v3", CUSTOM_LIBRARY_KEY, CUSTOM_RECORDS_KEY]) {
     const key = accountKey(suffix)!;
     temporaryValues.delete(key);
     try { localStorage.removeItem(key); } catch { /* ignore */ }

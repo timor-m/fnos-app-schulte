@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Check,
   Pause,
+  Pencil,
   Play,
   RotateCcw,
   Share2,
@@ -16,22 +17,30 @@ import {
 import {
   MAX_LEVEL,
   TIMED_FROM_LEVEL,
+  buildCustomLevel,
   buildLevel,
   isValidScoreTime,
   layoutUnlockAfter,
   levelBand,
+  dynamicSwapMsForLevel,
   randomSeed,
   shapeName,
+  shuffleUnfinishedCells,
   type CellSpec,
+  type CustomLevelConfig,
+  type LevelSpec,
   type Ruleset
 } from "../game/levels";
 import {
   bestTime,
+  customBestTime,
   enqueueScore,
   hasSeenTimedWarmup,
+  loadCustomLibrary,
   markTimedWarmupSeen,
   type PendingScore,
   markLayoutUnlockSeen,
+  saveCustomRecord,
   saveRecord,
   seenLayoutUnlocks,
   type GameSettings
@@ -47,7 +56,7 @@ import {
   playTick,
   unlockAudio
 } from "../game/sound";
-import { fetchLevelBoard, syncScore, type ScoreSyncStatus } from "../game/api";
+import { fetchCustomBoard, fetchCustomLevelConfig, fetchLevelBoard, syncScore, type ScoreSyncStatus } from "../game/api";
 import CompleteDialog from "../components/CompleteDialog.vue";
 import FailDialog from "../components/FailDialog.vue";
 import BoardRenderer from "../components/BoardRenderer.vue";
@@ -60,6 +69,9 @@ const props = defineProps<{
   level: number;
   seed: number | null;
   ruleset: Ruleset;
+  /** 自定义关卡 ID：非空时本局为自定义关（配置来自本地关卡库或分享接口）。 */
+  custom?: string | null;
+  customShareUrl?: (customId: string, seed: number) => string;
   returnToPrevious: boolean;
   externalPause: boolean;
   shareUrl: (level: number, seed: number | null, ruleset: Ruleset) => string;
@@ -69,6 +81,8 @@ const emit = defineEmits<{
   (e: "exit"): void;
   (e: "return"): void;
   (e: "navigate", level: number, ruleset: Ruleset, seed: number | null): void;
+  (e: "navigate-custom", customId: string): void;
+  (e: "edit-custom", customId: string): void;
   (e: "seed-change", seed: number): void;
   (e: "activity-change", active: boolean): void;
 }>();
@@ -76,8 +90,82 @@ const emit = defineEmits<{
 const settings = inject<GameSettings>("settings")!;
 
 // Normal entry gets a fresh board; an explicit seed still reproduces a specific arrangement.
+const customIdValue = props.custom ?? null;
+const nextCustomId = ref<string | null>(null);
+const customConfig = ref<CustomLevelConfig | null>(null);
+const customName = ref("");
+const customMissing = ref(false);
 const currentSeed = ref(props.seed ?? randomSeed());
-const spec = ref(buildLevel(props.level, currentSeed.value, props.ruleset));
+const spec = computed<LevelSpec | null>(() => {
+  if (customIdValue) {
+    return customConfig.value ? buildCustomLevel(customConfig.value, currentSeed.value) : null;
+  }
+  return buildLevel(props.level, currentSeed.value, props.ruleset);
+});
+// 动态玩法：重排结果单独存放，不污染种子驱动的初始棋盘。
+const swappedCells = ref<CellSpec[] | null>(null);
+const swapCount = ref(0);
+const displaySpec = computed<LevelSpec | null>(() =>
+  swappedCells.value && spec.value ? { ...spec.value, cells: swappedCells.value } : spec.value
+);
+let swapTimer: number | null = null;
+
+function stopSwap() {
+  if (swapTimer !== null) {
+    window.clearInterval(swapTimer);
+    swapTimer = null;
+  }
+}
+
+function captureFlipPositions(): Map<string, DOMRect> {
+  const positions = new Map<string, DOMRect>();
+  const root = boardShell.value;
+  if (!root) return positions;
+  for (const el of root.querySelectorAll<HTMLElement>("[data-flip-id]")) {
+    positions.set(el.dataset.flipId!, el.getBoundingClientRect());
+  }
+  return positions;
+}
+
+function playFlip(first: Map<string, DOMRect>) {
+  const root = boardShell.value;
+  if (!root || first.size === 0) return;
+  for (const el of root.querySelectorAll<HTMLElement>("[data-flip-id]")) {
+    const before = first.get(el.dataset.flipId!);
+    if (!before) continue;
+    const now = el.getBoundingClientRect();
+    const dx = before.left - now.left;
+    const dy = before.top - now.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+    // Web Animations API 原生驱动：不依赖手动双帧 transform，避免样式合并导致的瞬切。
+    el.animate(
+      [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0px, 0px)" }],
+      { duration: 460, easing: "cubic-bezier(0.22, 0.61, 0.36, 1)" }
+    );
+  }
+}
+
+function shuffleOnce() {
+  if (!spec.value) return;
+  // 先记录重排前的屏幕位置（FLIP 的 First），数据更新后再计算位移播放动画。
+  const first = captureFlipPositions();
+  swappedCells.value = shuffleUnfinishedCells(
+    swappedCells.value ?? spec.value.cells,
+    spec.value.shape,
+    target.value,
+    currentSeed.value,
+    swapCount.value
+  );
+  swapCount.value += 1;
+  void nextTick(() => playFlip(first));
+}
+
+function scheduleSwap() {
+  stopSwap();
+  const interval = customConfig.value?.dynamicSwapMs ?? dynamicSwapMsForLevel(props.level);
+  if (!interval || practicing.value || !started.value || paused.value || finished.value || failed.value) return;
+  swapTimer = window.setInterval(shuffleOnce, interval);
+}
 
 const target = ref(1);
 const errors = ref(0);
@@ -105,7 +193,7 @@ let accumulated = 0;
 let tapSoundFrame: number | null = null;
 let lastTickSecond = -1;
 
-const best = ref<number | null>(bestTime(props.level, props.ruleset));
+const best = ref<number | null>(customIdValue ? customBestTime(customIdValue) : bestTime(props.level, props.ruleset));
 const warmupTargets = 5;
 const warmup = ref<"offer" | "playing" | "finished" | null>(
   props.ruleset === "v3" && props.level === TIMED_FROM_LEVEL && best.value === null && !hasSeenTimedWarmup() ? "offer" : null
@@ -115,6 +203,7 @@ const startButton = ref<HTMLButtonElement | null>(null);
 let currentResult: PendingScore | null = null;
 let resultPersisted = false;
 const syncStatus = ref<ScoreSyncStatus>("sending");
+const syncError = ref("");
 
 async function retryResult() {
   const score = currentResult;
@@ -122,9 +211,14 @@ async function retryResult() {
   syncStatus.value = "sending";
   const res = await syncScore(score);
   if (score !== currentResult) return;
-  if (res === "rejected") {
-    syncStatus.value = "rejected";
-    currentResult = null;
+  if (res && "error" in res) {
+    syncError.value = res.error;
+    if (res.terminal) {
+      syncStatus.value = "rejected";
+      currentResult = null;
+      return;
+    }
+    syncStatus.value = resultPersisted ? "pending" : "unsaved";
     return;
   }
   if (!res) {
@@ -137,10 +231,10 @@ async function retryResult() {
   levelBest.value = res.levelBest;
   isLevelBest.value = res.isLevelBest;
 }
-const timeLimit = computed(() => practicing.value ? null : spec.value.timeLimitMs);
+const timeLimit = computed(() => practicing.value ? null : spec.value?.timeLimitMs ?? null);
 
-const total = computed(() => practicing.value ? warmupTargets : spec.value.targetCount);
-const shapeLabel = computed(() => shapeName(spec.value.shape));
+const total = computed(() => practicing.value ? warmupTargets : spec.value?.targetCount ?? 0);
+const shapeLabel = computed(() => spec.value ? shapeName(spec.value.shape as Parameters<typeof shapeName>[0]) : "");
 const progressRatio = computed(() => ((target.value - 1) / total.value) * 100);
 
 const remaining = computed(() => timeLimit.value === null ? null : Math.max(0, timeLimit.value - elapsed.value));
@@ -182,6 +276,7 @@ function startTimer() {
   emit("activity-change", true);
   startedAt = performance.now();
   timer = window.setInterval(tick, 100);
+  scheduleSwap();
 }
 
 function begin(event?: Event, practice = false) {
@@ -283,6 +378,7 @@ function tapCell(cell: CellSpec, point: { x: number; y: number }) {
 function finish() {
   captureElapsed();
   stopTimer();
+  stopSwap();
   finished.value = true;
   emit("activity-change", false);
   cancelTapSound();
@@ -297,6 +393,20 @@ function finish() {
     return;
   }
   // 本地先记录保证界面即时反馈，同时上报服务器（排行榜与个人档案）
+  if (customIdValue && customConfig.value) {
+    const localBest = saveCustomRecord(customIdValue, ms);
+    isNewBest.value = localBest;
+    best.value = customBestTime(customIdValue);
+    const queued = enqueueScore({
+      level: 0, ms, errors: errors.value, seed: currentSeed.value,
+      custom: customIdValue, config: customConfig.value, name: customName.value
+    });
+    currentResult = queued.score;
+    resultPersisted = queued.persisted;
+    syncStatus.value = "sending";
+    void retryResult();
+    return;
+  }
   const localBest = saveRecord(props.level, ms, props.ruleset);
   isNewBest.value = localBest;
   best.value = bestTime(props.level, props.ruleset);
@@ -311,6 +421,7 @@ function finish() {
 function fail() {
   captureElapsed();
   stopTimer();
+  stopSwap();
   failed.value = true;
   emit("activity-change", false);
   cancelTapSound();
@@ -322,6 +433,7 @@ function pauseGame() {
   if (!started.value || paused.value || finished.value || failed.value) return;
   captureElapsed();
   stopTimer();
+  stopSwap();
   paused.value = true;
 }
 
@@ -331,6 +443,7 @@ function togglePause() {
     paused.value = false;
     startedAt = performance.now();
     timer = window.setInterval(tick, 100);
+    scheduleSwap();
   } else {
     pauseGame();
   }
@@ -338,7 +451,11 @@ function togglePause() {
 
 function resetState() {
   currentResult = null;
+  syncError.value = "";
   stopTimer();
+  stopSwap();
+  swappedCells.value = null;
+  swapCount.value = 0;
   cancelTapSound();
   target.value = 1;
   errors.value = 0;
@@ -366,7 +483,6 @@ function endWarmup(completed: boolean) {
 function refreshLayout() {
   if (warmup.value === "finished") warmup.value = null;
   currentSeed.value = randomSeed();
-  spec.value = buildLevel(props.level, currentSeed.value, props.ruleset);
   resetState();
   emit("seed-change", currentSeed.value);
 }
@@ -387,9 +503,13 @@ function confirmReset() {
 }
 
 async function share() {
-  const url = props.shareUrl(props.level, currentSeed.value, props.ruleset);
-  const distractorText = spec.value.distractorCount > 0 ? ` + ${spec.value.distractorCount} 个干扰项` : "";
-  const text = `我在「舒尔特训练」第 ${props.level} 关（${shapeLabel.value}，${spec.value.targetCount} 个数字${distractorText}）等你挑战：${url}`;
+  const url = customIdValue
+    ? props.customShareUrl?.(customIdValue, currentSeed.value) ?? ""
+    : props.shareUrl(props.level, currentSeed.value, props.ruleset);
+  const distractorText = spec.value && spec.value.distractorCount > 0 ? ` + ${spec.value.distractorCount} 个干扰项` : "";
+  const text = customIdValue
+    ? `我在「舒尔特训练」自建关卡「${customName.value || "自定义关卡"}」（${total.value} 个数字${distractorText}）等你挑战：${url}`
+    : `我在「舒尔特训练」第 ${props.level} 关（${shapeLabel.value}，${spec.value?.targetCount ?? total.value} 个数字${distractorText}）等你挑战：${url}`;
   try {
     await navigator.clipboard.writeText(text);
     shared.value = true;
@@ -407,6 +527,10 @@ async function closeShareFallback() {
 }
 
 function nextLevel() {
+  if (customIdValue) {
+    if (nextCustomId.value) emit("navigate-custom", nextCustomId.value);
+    return;
+  }
   if (props.level < MAX_LEVEL) {
     const unlock = props.ruleset === "v3" ? layoutUnlockAfter(props.level) : null;
     if (unlock && !seenLayoutUnlocks().has(unlock.level)) {
@@ -456,14 +580,42 @@ watch(
 onMounted(() => {
   // 进入对局页即开始加载音效资源，点击开始时只负责解锁与播放。
   if (settings.sound) preloadAudio();
-  void fetchLevelBoard(props.level).then((data) => {
-    best.value = bestTime(props.level, props.ruleset) ?? best.value;
-    if (warmup.value === "offer" && best.value !== null) warmup.value = null;
-    const fetchedBest = data?.entries[0]?.bestMs ?? null;
-    if (fetchedBest !== null && (levelBest.value === null || fetchedBest < levelBest.value)) {
-      levelBest.value = fetchedBest;
+  if (customIdValue) {
+    const library = loadCustomLibrary();
+    const local = library[customIdValue];
+    // 按创建顺序（与列表序号一致）的下一个自定义关，用于通关后的「下一关」递进。
+    const sorted = Object.entries(library).sort(([, a], [, b]) => a.addedAt - b.addedAt);
+    const currentIndex = sorted.findIndex(([id]) => id === customIdValue);
+    nextCustomId.value = currentIndex >= 0 ? sorted[currentIndex + 1]?.[0] ?? null : null;
+    if (local) {
+      customConfig.value = local.config;
+      customName.value = local.name;
+    } else {
+      void fetchCustomLevelConfig(customIdValue).then((remote) => {
+        if (remote) {
+          customConfig.value = remote.config;
+          customName.value = remote.name || "家人分享的关卡";
+        } else {
+          customMissing.value = true;
+        }
+      });
     }
-  });
+    void fetchCustomBoard(customIdValue).then((data) => {
+      const fetchedBest = data?.entries[0]?.bestMs ?? null;
+      if (fetchedBest !== null && (levelBest.value === null || fetchedBest < levelBest.value)) {
+        levelBest.value = fetchedBest;
+      }
+    });
+  } else {
+    void fetchLevelBoard(props.level).then((data) => {
+      best.value = bestTime(props.level, props.ruleset) ?? best.value;
+      if (warmup.value === "offer" && best.value !== null) warmup.value = null;
+      const fetchedBest = data?.entries[0]?.bestMs ?? null;
+      if (fetchedBest !== null && (levelBest.value === null || fetchedBest < levelBest.value)) {
+        levelBest.value = fetchedBest;
+      }
+    });
+  }
   window.addEventListener("keydown", onKeydown);
   window.addEventListener("blur", onWindowBlur);
   window.addEventListener("online", retryResult);
@@ -471,6 +623,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   stopTimer();
+  stopSwap();
   cancelTapSound();
   window.removeEventListener("keydown", onKeydown);
   currentResult = null;
@@ -488,15 +641,27 @@ onBeforeUnmount(() => {
           <ArrowLeft :size="20" />
         </button>
         <div class="hud-title">
-          <strong>第 {{ level }} 关 · {{ shapeLabel }}</strong>
-          <small>
-            <template v-if="practicing">原盘热身 · 依次找到 1 到 {{ warmupTargets }}</template>
-            <template v-else>
-              {{ levelBand(level) }} · {{ total }} 个数字
-              <template v-if="spec.distractorCount"> + {{ spec.distractorCount }} 个干扰项</template>
+          <template v-if="customIdValue">
+            <strong>{{ customName || "自定义关卡" }}</strong>
+            <small>
+              自定义 · {{ total }} 个数字
+              <template v-if="spec?.distractorCount"> + {{ spec.distractorCount }} 个干扰项</template>
               <template v-if="timeLimit !== null"> · 限时</template>
-            </template>
-          </small>
+              <template v-if="customConfig?.dynamicSwapMs"> · 每 {{ Math.round(customConfig.dynamicSwapMs / 1000) }}s 重排</template>
+            </small>
+          </template>
+          <template v-else>
+            <strong>第 {{ level }} 关 · {{ shapeLabel }}</strong>
+            <small>
+              <template v-if="practicing">原盘热身 · 依次找到 1 到 {{ warmupTargets }}</template>
+              <template v-else>
+                {{ levelBand(level) }} · {{ total }} 个数字
+                <template v-if="spec?.distractorCount"> + {{ spec.distractorCount }} 个干扰项</template>
+                <template v-if="timeLimit !== null"> · 限时</template>
+                <template v-if="dynamicSwapMsForLevel(level)"> · 每 {{ Math.round(dynamicSwapMsForLevel(level)! / 1000) }}s 重排</template>
+              </template>
+            </small>
+          </template>
         </div>
       </div>
 
@@ -558,16 +723,24 @@ onBeforeUnmount(() => {
     </div>
 
     <section class="board-wrap">
-      <div ref="boardShell" class="board-shell">
+      <div v-if="!spec" class="board-shell board-loading" role="status">
+        <template v-if="customMissing">
+          <p class="ready-title">未找到这个自定义关卡</p>
+          <p class="ready-hint">它可能已被清理，请重新向对方索取分享链接。</p>
+          <button type="button" class="btn" @click="emit('exit')">返回主页</button>
+        </template>
+        <p v-else class="ready-title">正在加载自定义关卡…</p>
+      </div>
+      <div v-else ref="boardShell" class="board-shell">
         <BoardRenderer
-          :spec="spec"
+          :spec="displaySpec"
           :active="started && !finished && !failed"
           :paused="paused"
           :wrong-id="wrongId"
           @select="tapCell"
         />
         <div v-if="ready" class="ready-mask">
-          <p class="ready-title">{{ warmup === "finished" ? "热身完成" : `第 ${level} 关 · ${shapeLabel}` }}</p>
+          <p class="ready-title">{{ customIdValue ? (customName || "自定义关卡") : warmup === "finished" ? "热身完成" : `第 ${level} 关 · ${shapeLabel}` }}</p>
           <p v-if="timeLimit !== null" class="ready-limit"><Timer :size="13" />限时 {{ formatCountdown(timeLimit) }}</p>
           <button ref="startButton" type="button" class="start-btn" @touchstart.prevent="begin" @click="begin">
             <Play :size="18" fill="currentColor" />{{ warmup === "offer" || warmup === "finished" ? "开始限时挑战" : "开始" }}
@@ -575,8 +748,16 @@ onBeforeUnmount(() => {
           <button v-if="warmup === 'offer'" type="button" class="btn" @click="begin($event, true)">先热身 · 找到 1 到 {{ warmupTargets }}</button>
           <p class="ready-hint">
             <template v-if="warmup === 'offer'">热身不限时，不计成绩。正式挑战使用同一棋盘。</template>
-            <template v-else>按 1 到 {{ total }} 依次点按<template v-if="spec.distractorCount">，跳过带字母的格子</template></template>
+            <template v-else>按 1 到 {{ total }} 依次点按<template v-if="spec.distractorCount">，跳过带字母的格子</template><template v-if="customConfig?.dynamicSwapMs ?? dynamicSwapMsForLevel(level)">；数字会定时全部重排，注意重新定位</template></template>
           </p>
+          <button
+            v-if="customIdValue"
+            type="button"
+            class="custom-edit-entry"
+            @click="emit('edit-custom', customIdValue)"
+          >
+            <Pencil :size="13" />编辑此关
+          </button>
         </div>
         <div v-if="paused" class="pause-mask">
           <p>已暂停</p>
@@ -587,7 +768,8 @@ onBeforeUnmount(() => {
     </section>
 
     <CompleteDialog
-      v-if="finished && !unlockOpen"
+      v-if="finished && !unlockOpen && spec"
+      :title="customIdValue ? (customName || '自定义关卡') : undefined"
       :level="level"
       :shape="spec.shape"
       :target-count="spec.targetCount"
@@ -596,11 +778,12 @@ onBeforeUnmount(() => {
       :errors="errors"
       :best="best"
       :sync-status="syncStatus"
+      :sync-error="syncError"
       @retry-sync="retryResult"
       :is-new-best="isNewBest"
       :level-best="levelBest"
       :is-level-best="isLevelBest"
-      :has-next="level < MAX_LEVEL"
+      :has-next="customIdValue ? nextCustomId !== null : level < MAX_LEVEL"
       :return-to-previous="returnToPrevious"
       @next="nextLevel"
       @replay="resetState"
@@ -616,6 +799,7 @@ onBeforeUnmount(() => {
 
     <FailDialog
       v-if="failed"
+      :title="customIdValue ? (customName || '自定义关卡') : undefined"
       :level="level"
       :reached="target - 1"
       :total="total"

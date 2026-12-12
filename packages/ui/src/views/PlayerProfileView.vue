@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
-import { ArrowLeft, Crown, History, Trophy } from "lucide-vue-next";
+import { ArrowLeft, Crown, Eye, History, PenLine, Trophy } from "lucide-vue-next";
 import { fetchPlayer, fetchPlayerPlays, type PlayerData, type PlayItem } from "../game/api";
 import { formatElapsed } from "../game/format";
 import { shapeForLevel } from "../game/levels";
@@ -204,9 +204,11 @@ onBeforeUnmount(() => observer?.disconnect());
         <div v-else class="play-list">
           <div v-for="play in plays" :key="play.id" class="play-row">
             <span class="play-shape">
-              <ShapeIcon :shape="shapeForLevel(play.level)" :size="16" />
+              <Eye v-if="play.customId === 'tracking'" :size="16" />
+              <PenLine v-else-if="play.customId" :size="16" />
+              <ShapeIcon v-else :shape="shapeForLevel(play.level)" :size="16" />
             </span>
-            <span class="play-level">第 {{ play.level }} 关</span>
+            <span class="play-level">{{ play.customId === 'tracking' ? `追踪 · 第 ${play.level} 关` : play.customId ? (play.customName || "自定义关卡") : `第 ${play.level} 关` }}</span>
             <span class="play-ms mono">{{ formatElapsed(play.ms) }}</span>
             <span class="play-err" :class="{ clean: play.errors === 0 }">
               {{ play.errors === 0 ? "零失误" : `失误 ${play.errors}` }}

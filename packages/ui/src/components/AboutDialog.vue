@@ -4,6 +4,7 @@ import { Check, Copy, ExternalLink, Github, MessageCircle, X } from "lucide-vue-
 import packageMeta from "../../../../package.json";
 import templateConfig from "../../../../template.config.json";
 import appIcon from "../assets/app-icon.png";
+import qqGroupQr from "../assets/qq-group-qr.jpg";
 
 const emit = defineEmits<{
   (e: "close"): void;
@@ -108,6 +109,11 @@ onBeforeUnmount(() => {
         <Check v-if="qqCopied" :size="15" class="about-qq-copied" />
         <Copy v-else :size="15" />
       </button>
+
+      <div class="about-qq-qr">
+        <img :src="qqGroupQr" alt="QQ 群二维码，手机 QQ 扫一扫加入群聊" width="220" height="385" />
+        <p>手机 QQ 扫一扫，加入交流群</p>
+      </div>
     </div>
   </dialog>
 </template>

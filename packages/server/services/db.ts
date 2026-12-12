@@ -104,6 +104,64 @@ export function initializeSchema(database: DatabaseSync): void {
 
     INSERT OR IGNORE INTO bests_rulesets (uid, ruleset, level, best_ms, plays, updated_at)
     SELECT uid, 'v2', level, best_ms, plays, updated_at FROM bests;
+
+    CREATE TABLE IF NOT EXISTS custom_levels (
+      id TEXT PRIMARY KEY,
+      config TEXT NOT NULL,
+      name TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS custom_plays (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      uid TEXT NOT NULL,
+      custom_id TEXT NOT NULL,
+      ms INTEGER NOT NULL,
+      errors INTEGER NOT NULL DEFAULT 0,
+      seed INTEGER,
+      played_at INTEGER NOT NULL,
+      submission_id TEXT,
+      was_new_best INTEGER
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_custom_plays_submission ON custom_plays(uid, submission_id);
+    CREATE INDEX IF NOT EXISTS idx_custom_plays_id ON custom_plays(custom_id, ms);
+    CREATE INDEX IF NOT EXISTS idx_custom_plays_uid ON custom_plays(uid, played_at DESC);
+
+    CREATE TABLE IF NOT EXISTS custom_bests (
+      uid TEXT NOT NULL,
+      custom_id TEXT NOT NULL,
+      best_ms INTEGER NOT NULL,
+      plays INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (uid, custom_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_custom_bests_id ON custom_bests(custom_id, best_ms);
+
+    CREATE TABLE IF NOT EXISTS tracking_plays (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      uid TEXT NOT NULL,
+      level INTEGER NOT NULL,
+      ms INTEGER NOT NULL,
+      errors INTEGER NOT NULL DEFAULT 0,
+      seed INTEGER,
+      played_at INTEGER NOT NULL,
+      submission_id TEXT,
+      was_new_best INTEGER
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_tracking_plays_submission ON tracking_plays(uid, submission_id);
+    CREATE INDEX IF NOT EXISTS idx_tracking_plays_level ON tracking_plays(level, ms);
+    CREATE INDEX IF NOT EXISTS idx_tracking_plays_uid ON tracking_plays(uid, played_at DESC);
+
+    CREATE TABLE IF NOT EXISTS tracking_bests (
+      uid TEXT NOT NULL,
+      level INTEGER NOT NULL,
+      best_ms INTEGER NOT NULL,
+      plays INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (uid, level)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tracking_bests_level ON tracking_bests(level, best_ms);
   `);
 }
 

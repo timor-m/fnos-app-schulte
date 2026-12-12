@@ -4,11 +4,11 @@
  * 图标生成：以 generated/icon-artwork.png（方角原画）为输入，
  * 按 fnOS 规范的圆角（248/1024，与 fnos-app-health-records 一致）裁出透明圆角，
  * 输出全部尺寸：
- *   packages/assets/icons/ICON.PNG            512×512（应用包主图标）
+ *   packages/assets/icons/ICON.PNG            64×64（应用包根图标）
  *   packages/assets/icons/ICON_256.PNG        256×256
  *   packages/assets/icons/generated/icon_N.png  N ∈ 32,48,64,72,96,128,256,512
  *   packages/assets/icons/generated/icon-source.png 512×512（圆角后的参考图）
- *   packages/ui/src/assets/app-icon.png       256×256（应用内顶栏图标）
+ *   packages/ui/src/assets/app-icon.png       512×512（应用内顶栏图标）
  * 纯 Node 实现（PNG 解码/预乘降采样/编码），无外部依赖。
  */
 
@@ -195,8 +195,8 @@ for (const size of UI_ICON_SIZES) {
   writePng(join(generatedDir, `icon_${size}.png`), size, downsample(masked.pixels, masked.width, size));
 }
 writePng(join(generatedDir, "icon-source.png"), 512, downsample(masked.pixels, masked.width, 512));
-writePng(join(iconsDir, "ICON.PNG"), 512, downsample(masked.pixels, masked.width, 512));
+writePng(join(iconsDir, "ICON.PNG"), 64, downsample(masked.pixels, masked.width, 64));
 writePng(join(iconsDir, "ICON_256.PNG"), 256, downsample(masked.pixels, masked.width, 256));
-writePng(uiIconPath, 256, downsample(masked.pixels, masked.width, 256));
+writePng(uiIconPath, 512, downsample(masked.pixels, masked.width, 512));
 
 console.log(`Generated schulte icons (${Math.round(CORNER_RADIUS_RATIO * 1000) / 10}% corner radius): ${UI_ICON_SIZES.join(", ")} px`);

@@ -593,7 +593,7 @@ dt { color: var(--muted); }
 .success-card, .number-box { display: grid; justify-items: center; text-align: center; }
 .success-card { gap: 16px; padding: 40px 24px max(24px,env(safe-area-inset-bottom)); overflow-y: auto; }
 .number-box { gap: 12px; width: min(100%,320px); padding: 24px; border-radius: 14px; background: var(--surface-soft); }
-.number-box strong { user-select: all; font-size: 28px; letter-spacing: .05em; }
+.number-box strong { -webkit-user-select: all; user-select: all; font-size: 28px; letter-spacing: .05em; }
 @media (max-width: 760px), (pointer: coarse) {
   .feedback-overlay { align-items: flex-end; padding: 0; }
   .feedback-overlay > .feedback-modal { width: 100%; max-height: 98vh; max-height: 98dvh; border: 0; border-radius: 20px 20px 0 0; }

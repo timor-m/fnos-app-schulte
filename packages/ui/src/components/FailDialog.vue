@@ -4,6 +4,8 @@ import { formatElapsed } from "../game/format";
 
 const props = defineProps<{
   level: number;
+  /** 自定义模式传入时替代「第 N 关」标题。 */
+  title?: string;
   reached: number;
   total: number;
   timeMs: number;
@@ -21,7 +23,7 @@ const emit = defineEmits<{
   <dialog v-dialog-focus class="dialog-backdrop" role="dialog" aria-modal="true" aria-label="挑战失败">
     <div class="dialog dialog-fail">
       <p class="dialog-eyebrow fail"><TimerOff :size="15" />时间到</p>
-      <h2>第 {{ level }} 关 · 差一点点</h2>
+      <h2>{{ title ?? `第 ${level} 关` }} · 差一点点</h2>
 
       <div class="fail-progress">
         <div class="fail-progress-track">

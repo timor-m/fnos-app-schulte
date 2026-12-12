@@ -100,7 +100,7 @@ check(uiEntry?.port === undefined, "gateway entry must not declare port");
 const iconRoot = pngDimensions("ICON.PNG");
 const icon256 = pngDimensions("ICON_256.PNG");
 const icon512 = pngDimensions("ICON_512.PNG");
-check(iconRoot?.width === 512 && iconRoot?.height === 512, "ICON.PNG must be 512 x 512");
+check(iconRoot?.width === 64 && iconRoot?.height === 64, "ICON.PNG must be 64 x 64");
 check(icon256?.width === 256 && icon256?.height === 256, "ICON_256.PNG must be 256 x 256");
 check(icon512?.width === 512 && icon512?.height === 512, "ICON_512.PNG must be 512 x 512");
 

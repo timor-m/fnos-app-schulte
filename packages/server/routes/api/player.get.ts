@@ -33,10 +33,9 @@ export default defineEventHandler((event) => {
     .prepare(
       `SELECT COUNT(CASE WHEN played_at >= ? THEN 1 END) AS weekPlays,
               MAX(played_at) AS lastActive
-       FROM plays
-       WHERE uid = ?`
+       FROM (SELECT played_at FROM plays WHERE uid = ? UNION ALL SELECT played_at FROM custom_plays WHERE uid = ?)`
     )
-    .get(weekAgo, uid) as { weekPlays: number; lastActive: number | null };
+    .get(weekAgo, uid, uid) as { weekPlays: number; lastActive: number | null };
 
   const completedLevels = new Set(records.map((record) => record.level));
   const bands = LEVEL_BANDS.map((band) => {

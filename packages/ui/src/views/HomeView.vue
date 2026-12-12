@@ -1,34 +1,50 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
-import { Lock, Medal, Play, RefreshCw, Star, Timer } from "lucide-vue-next";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { Lock, Medal, Play, Plus, RefreshCw, Shuffle, Star, Timer } from "lucide-vue-next";
 import {
   LEVEL_BANDS,
   MAX_LEVEL,
   SEQUENTIAL_FROM_LEVEL,
+  buildCustomPreview,
+  compareCustomDifficulty,
+  describeCustomConfig,
+  dynamicSwapMsForLevel,
   isLevelUnlocked,
   levelBand,
   levelProfileForLevel,
-  shapeName
+  shapeName,
+  type CustomLevelConfig
 } from "../game/levels";
 import {
   completedLevels,
   loadRecords,
+  loadCustomLibrary,
+  loadCustomRecords,
+  saveCustomLevel,
   highestUnseenLayoutUnlock,
   markLayoutUnlockSeen,
   nextTrainingLevel
 } from "../game/storage";
 import { formatElapsed, rateTime } from "../game/format";
-import { fetchMe, syncPendingScores } from "../game/api";
+import { fetchFamilyCustomLevels, fetchMe, syncPendingScores, type FamilyCustomLevel } from "../game/api";
 import LayoutUnlockDialog from "../components/LayoutUnlockDialog.vue";
+import BoardRenderer from "../components/BoardRenderer.vue";
 import ShapeIcon from "../components/ShapeIcon.vue";
 import type { LayoutUnlock } from "../game/levels";
 
+export type HomeTab = "system" | "custom";
+
 const props = defineProps<{
   scrollToLevel?: number | null;
+  tab?: HomeTab;
 }>();
 
 const emit = defineEmits<{
   (e: "start", level: number): void;
+  (e: "start-custom", customId: string): void;
+  (e: "tab-change", tab: HomeTab): void;
+  (e: "create"): void;
+  (e: "tracking"): void;
 }>();
 
 const bests = ref(loadRecords());
@@ -92,6 +108,7 @@ const levels = computed(() =>
       targetCount: profile.targetCount,
       distractorCount: profile.distractorCount,
       timeLimitMs: profile.timeLimitMs,
+      dynamicMs: dynamicSwapMsForLevel(level),
       band: levelBand(level),
       shape,
       shapeLabel: shapeName(shape),
@@ -186,6 +203,67 @@ function onLevelTap(item: { level: number; locked: boolean }) {
   lockTipTimer = window.setTimeout(() => (lockTip.value = ""), 2200);
 }
 
+// ---- 自定义关卡页签 ----
+
+const customLibrary = ref(loadCustomLibrary());
+const customBests = ref(loadCustomRecords());
+const familyCustom = ref<FamilyCustomLevel[]>([]);
+
+async function refreshCustom() {
+  customLibrary.value = loadCustomLibrary();
+  customBests.value = loadCustomRecords();
+  const data = await fetchFamilyCustomLevels();
+  familyCustom.value = data?.levels ?? [];
+}
+
+const familyCustomMap = computed(() => new Map(familyCustom.value.map((item) => [item.id, item])));
+
+function customStars(entry: { best: number | null; config: CustomLevelConfig }): number {
+  return entry.best !== null ? rateTime(entry.best, entry.config.targetCount, entry.config.timeLimitMs).stars : 0;
+}
+
+const customEntries = computed(() =>
+  Object.entries(customLibrary.value)
+    .sort(([, a], [, b]) => a.addedAt - b.addedAt)
+    .map(([id, entry], index) => {
+      const familyInfo = familyCustomMap.value.get(id);
+      const best = customBests.value[id] ?? null;
+      return {
+        id,
+        number: index + 1,
+        ...entry,
+        best,
+        players: familyInfo?.players ?? 0,
+        isFastest: best !== null && familyInfo !== undefined && best <= familyInfo.fastestMs,
+        spec: buildCustomPreview(entry.config)
+      };
+    })
+);
+
+const familyOnlyCustom = computed(() =>
+  familyCustom.value
+    .filter((item) => !Object.prototype.hasOwnProperty.call(customLibrary.value, item.id))
+    .map((item) => ({
+      ...item,
+      best: customBests.value[item.id] ?? null,
+      spec: buildCustomPreview(item.config)
+    }))
+);
+
+function adoptFamilyLevel(item: FamilyCustomLevel) {
+  if (typeof item.config !== "object" || item.config === null) return;
+  saveCustomLevel(item.id, {
+    name: item.name || "家人分享的关卡",
+    config: item.config as CustomLevelConfig,
+    addedAt: Date.now()
+  });
+  customLibrary.value = loadCustomLibrary();
+}
+
+watch(() => props.tab, (tab) => {
+  if (tab === "custom") void refreshCustom();
+}, { immediate: true });
+
 onBeforeUnmount(() => {
   if (lockTipTimer !== null) window.clearTimeout(lockTipTimer);
   if (refreshStatusTimer !== null) window.clearTimeout(refreshStatusTimer);
@@ -244,6 +322,36 @@ onBeforeUnmount(() => {
       </button>
     </section>
 
+    <div class="home-tabs-row">
+      <nav class="home-tabs" role="tablist" aria-label="关卡类型">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="(tab ?? 'system') === 'system'"
+          :class="{ active: (tab ?? 'system') === 'system' }"
+          @click="emit('tab-change', 'system')"
+        >
+          经典玩法
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="tab === 'custom'"
+          :class="{ active: tab === 'custom' }"
+          @click="emit('tab-change', 'custom')"
+        >
+          自定义关卡
+        </button>
+        <button type="button" role="tab" aria-selected="false" @click="emit('tracking')">
+          追踪挑战
+        </button>
+      </nav>
+      <button v-if="tab === 'custom'" type="button" class="icon-btn home-create-custom" aria-label="新建关卡" title="新建关卡" @click="emit('create')">
+        <Plus :size="18" />
+      </button>
+    </div>
+
+    <template v-if="(tab ?? 'system') === 'system'">
     <nav ref="bandNav" class="band-jump" aria-label="段位跳转">
       <button
         v-for="band in bands"
@@ -301,6 +409,7 @@ onBeforeUnmount(() => {
             <span class="lc-id">
               <span class="level-num">{{ item.level }}</span>
               <ShapeIcon :shape="item.shape" :size="13" class="lc-shape" />
+              <Shuffle v-if="item.dynamicMs" :size="11" class="lc-dynamic" aria-label="动态重排关" />
             </span>
           </span>
           <span class="lc-bottom" :class="{ 'lc-counts': !item.locked && !item.done }">
@@ -324,6 +433,80 @@ onBeforeUnmount(() => {
     </section>
 
     <p class="home-tip">1-{{ SEQUENTIAL_FROM_LEVEL - 1 }} 关全部开放，{{ SEQUENTIAL_FROM_LEVEL }} 关起需逐关通关解锁；同一关每次进入会生成新的排布与配色。</p>
+    </template>
+
+    <template v-else>
+      <div v-if="customEntries.length === 0 && familyOnlyCustom.length === 0" class="board-empty">
+        <p>还没有自定义关卡</p>
+        <span>点右上角「新建关卡」设计第一个专属挑战</span>
+      </div>
+
+      <div v-if="customEntries.length" class="level-grid custom-level-grid" aria-label="我的自定义关卡">
+        <article
+          v-for="entry in customEntries"
+          :key="entry.id"
+          class="level-cell custom-cell"
+          :class="{ done: entry.best !== null }"
+        >
+          <button
+            type="button"
+            class="custom-cell-open"
+            :title="`开始 ${entry.name}`"
+            :aria-label="`开始 ${entry.name}，${describeCustomConfig(entry.config)}`"
+            @click="emit('start-custom', entry.id)"
+          >
+            <span class="custom-cell-num" aria-hidden="true">{{ entry.number }}</span>
+            <span v-if="entry.best !== null" class="lc-stars" :aria-label="`${customStars(entry)} 星`">
+              <Star
+                v-for="n in 3"
+                :key="n"
+                :size="8"
+                :fill="n <= customStars(entry) ? 'currentColor' : 'none'"
+                :stroke-width="2.6"
+                :class="{ earned: n <= customStars(entry) }"
+                aria-hidden="true"
+              />
+            </span>
+            <span class="custom-cell-preview" aria-hidden="true">
+              <BoardRenderer v-if="entry.spec" :spec="entry.spec" preview />
+            </span>
+            <span class="lc-bottom" :class="{ 'lc-counts': entry.best === null }">
+              <template v-if="entry.best !== null">
+                <span class="lc-result">{{ formatElapsed(entry.best) }}</span>
+                <span v-if="entry.isFastest" class="lc-fastest" title="我的成绩为本关最快" aria-label="本关最快">
+                  <Medal :size="14" :stroke-width="2.2" />
+                </span>
+              </template>
+              <template v-else>
+                <span>{{ entry.config.targetCount }} 数字</span>
+                <Timer v-if="entry.config.timeLimitMs" :size="11" class="lc-timer" aria-hidden="true" />
+                <span v-if="entry.config.distractorCount" class="lc-distractors">{{ entry.config.distractorCount }} 干扰项</span>
+              </template>
+            </span>
+          </button>
+        </article>
+      </div>
+
+      <section v-if="familyOnlyCustom.length" class="family-custom" aria-label="家人玩过的自定义关">
+        <h2>家人玩过的自定义关</h2>
+        <p class="family-hint">他们在自己的设备上创建并完成了这些挑战，保存后也能在你的设备上随时练习。</p>
+        <div class="rank-list">
+          <div v-for="item in familyOnlyCustom" :key="item.id" class="rank-row">
+            <span class="custom-card-preview small" aria-hidden="true">
+              <BoardRenderer v-if="item.spec" :spec="item.spec" preview />
+            </span>
+            <button type="button" class="rank-name player-name-link" @click="emit('start-custom', item.id)">
+              {{ item.name || "家人分享的关卡" }}
+              <em v-if="item.best !== null" class="mono"> · 我的最佳 {{ formatElapsed(item.best) }}</em>
+            </button>
+            <span class="rank-stat hide-sm">{{ item.players }} 人参与</span>
+            <button type="button" class="btn" @click="adoptFamilyLevel(item)">保存到我的关卡库</button>
+          </div>
+        </div>
+      </section>
+
+      <p class="home-tip">自定义关成绩同样计入家庭排行榜（排行榜 → 自定义）；修改配置会生成新关卡，历史纪录保留。</p>
+    </template>
 
     <div v-if="lockTip" class="toast" role="status"><Lock :size="14" />{{ lockTip }}</div>
 

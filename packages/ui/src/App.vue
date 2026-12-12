@@ -7,12 +7,15 @@ import LeaderboardView from "./views/LeaderboardView.vue";
 import ProfileView from "./views/ProfileView.vue";
 import PlayerProfileView from "./views/PlayerProfileView.vue";
 import LoginView from "./views/LoginView.vue";
+import CustomLevelEditor from "./views/CustomLevelEditor.vue";
+import TrackingView from "./views/TrackingView.vue";
 import AccountDialog from "./components/AccountDialog.vue";
 import SettingsDialog from "./components/SettingsDialog.vue";
 import AboutDialog from "./components/AboutDialog.vue";
 import ConfirmDialog from "./components/ConfirmDialog.vue";
-import { clampLevel, parseSeed, type Ruleset } from "./game/levels";
-import { clearAllData, loadSettings, saveSettings, setScoreOwner, type GameSettings } from "./game/storage";
+import CopyLinkDialog from "./components/CopyLinkDialog.vue";
+import { clampLevel, customId, parseSeed, type Ruleset } from "./game/levels";
+import { clearAllData, loadCustomLibrary, loadSettings, removeCustomLevel, saveCustomLevel, saveSettings, setScoreOwner, type GameSettings } from "./game/storage";
 import { fetchSession, syncPendingScores, type SessionInfo } from "./game/api";
 import { preloadAudio } from "./game/sound";
 import appIcon from "./assets/app-icon.png";
@@ -20,11 +23,16 @@ import appIcon from "./assets/app-icon.png";
 const FeedbackView = defineAsyncComponent(() => import("./views/FeedbackView.vue"));
 type MainTab = "home" | "leaderboard" | "me";
 type Screen = { view: MainTab } | { view: "player"; uid: string } | { view: "feedback"; ticket?: string }
+  | { view: "tracking"; level?: number }
+  | { view: "custom-editor"; id: string | null }
+  | { view: "custom"; custom: string; seed: number | null }
   | { view: "game"; level: number; seed: number | null; ruleset: Ruleset };
 type Position = { index: number; from: Screen["view"] | null };
 
 function readScreen(): Screen {
   const params = new URLSearchParams(location.search);
+  const custom = params.get("c");
+  if (custom) return { view: "custom", custom, seed: parseSeed(params.get("s")) };
   const level = Number(params.get("level"));
   if (Number.isFinite(level) && level >= 1) {
     return { view: "game", level: clampLevel(level), seed: parseSeed(params.get("s")), ruleset: "v3" };
@@ -32,19 +40,29 @@ function readScreen(): Screen {
   const page = params.get("view");
   if (page === "feedback") return { view: page, ticket: params.get("ticket") || undefined };
   if (page === "player" && params.get("uid")) return { view: page, uid: params.get("uid")! };
+  if (page === "custom-editor") return { view: page, id: params.get("id") };
+  if (page === "tracking") {
+    const trackingLevel = Number(params.get("level"));
+    return { view: page, level: Number.isInteger(trackingLevel) && trackingLevel >= 1 ? trackingLevel : undefined };
+  }
   return { view: page === "leaderboard" || page === "me" ? page : "home" };
 }
 
 function screenUrl(screen: Screen) {
   const url = new URL(location.href);
-  for (const name of ["view", "level", "s", "uid", "ticket"]) url.searchParams.delete(name);
+  for (const name of ["view", "level", "s", "uid", "ticket", "c", "id"]) url.searchParams.delete(name);
   if (screen.view === "game") {
     url.searchParams.set("level", String(screen.level));
+    if (screen.seed !== null) url.searchParams.set("s", String(screen.seed));
+  } else if (screen.view === "custom") {
+    url.searchParams.set("c", screen.custom);
     if (screen.seed !== null) url.searchParams.set("s", String(screen.seed));
   } else if (screen.view !== "home") {
     url.searchParams.set("view", screen.view);
     if (screen.view === "player") url.searchParams.set("uid", screen.uid);
     if (screen.view === "feedback" && screen.ticket) url.searchParams.set("ticket", screen.ticket);
+    if (screen.view === "custom-editor" && screen.id) url.searchParams.set("id", screen.id);
+    if (screen.view === "tracking" && screen.level) url.searchParams.set("level", String(screen.level));
   }
   return url.toString();
 }
@@ -59,9 +77,10 @@ const accountOpen = ref(false);
 const aboutOpen = ref(false);
 const clearConfirmOpen = ref(false);
 const homeScrollLevel = ref<number | null>(null);
+const homeTab = ref<"system" | "custom">("system");
 const gameInProgress = ref(false);
 const leaveAction = shallowRef<(() => void) | null>(null);
-const leaderboardState = reactive({ scope: "overall" as "overall" | "level", level: 1 });
+const leaderboardState = reactive({ scope: "overall" as "overall" | "level" | "custom", level: 1, custom: null as string | null });
 const settings = reactive<GameSettings>(loadSettings());
 provide("settings", settings);
 
@@ -88,8 +107,51 @@ function applyScreen(to: Screen) {
 function openGame(level: number, ruleset: Ruleset = "v3", seed: number | null = null) {
   navigate({ view: "game", level: clampLevel(level), seed, ruleset }, screen.value.view === "game");
 }
+function openCustom(custom: string, seed: number | null = null) {
+  navigate({ view: "custom", custom, seed }, screen.value.view === "custom" || screen.value.view === "game");
+}
+function onEditorSave(payload: { name: string; config: import("./game/levels").CustomLevelConfig }) {
+  const id = customId(payload.config);
+  const previousId = screen.value.view === "custom-editor" ? screen.value.id : null;
+  saveCustomLevel(id, { name: payload.name, config: payload.config, addedAt: Date.now() });
+  if (previousId && previousId !== id) removeCustomLevel(previousId);
+  homeTab.value = "custom";
+  navigate({ view: "home" });
+}
+function onEditorDelete(id: string) {
+  removeCustomLevel(id);
+  homeTab.value = "custom";
+  navigate({ view: "home" });
+}
+function editorInitial(id: string | null) {
+  if (!id) return null;
+  const entry = loadCustomLibrary()[id];
+  return entry ? { name: entry.name, config: entry.config } : null;
+}
+function backFromCustom() {
+  homeTab.value = "custom";
+  if (position.from === "home" || position.from === "custom" || position.from === "game") history.back();
+  else navigate({ view: "home" }, true);
+}
+function customShareUrl(custom: string, seed: number) {
+  return screenUrl({ view: "custom", custom, seed });
+}
+const shareFallbackUrl = ref<string | null>(null);
+async function copyCustomShare(custom: string) {
+  try {
+    await navigator.clipboard.writeText(customShareUrl(custom, randomSeedForShare()));
+  } catch {
+    shareFallbackUrl.value = customShareUrl(custom, randomSeedForShare());
+  }
+}
+function randomSeedForShare() {
+  return (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+}
+async function closeShareFallback() {
+  shareFallbackUrl.value = null;
+}
 function updateSeed(seed: number) {
-  if (screen.value.view !== "game") return;
+  if (screen.value.view !== "game" && screen.value.view !== "custom") return;
   // The board already owns this arrangement. Only the shareable URL changes.
   history.replaceState({ schulte: position }, "", screenUrl({ ...screen.value, seed }));
 }
@@ -124,7 +186,9 @@ function returnToFeedbackList() {
   else navigate({ view: "feedback" }, true);
 }
 function returnFromGame() {
-  returnTo(position.from === "leaderboard" || position.from === "me" ? position.from : "home");
+  const from = position.from;
+  if (from === "leaderboard" || from === "me") returnTo(from);
+  else returnTo("home");
 }
 
 // popstate has already moved the history cursor. Restore the active game before
@@ -193,7 +257,7 @@ onMounted(() => {
   if (!history.state?.schulte) {
     const initial = screen.value;
     // A shared game also has an in-app destination for Back on its first visit.
-    if (initial.view === "game") {
+    if (initial.view === "game" || initial.view === "custom") {
       navigate({ view: "home" }, true);
       navigate(initial);
     } else navigate(initial, true);
@@ -244,14 +308,36 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <HomeView v-if="screen.view === 'home'" :scroll-to-level="homeScrollLevel" @start="openGame" />
+    <HomeView
+      v-if="screen.view === 'home'"
+      :scroll-to-level="homeScrollLevel"
+      :tab="homeTab"
+      @start="openGame"
+      @start-custom="openCustom"
+      @tab-change="tab => homeTab = tab"
+      @create="navigate({ view: 'custom-editor', id: null })"
+      @tracking="navigate({ view: 'tracking' })"
+    />
+    <TrackingView v-else-if="screen.view === 'tracking'" :initial-level="screen.level" @back="returnTo('home')" />
+    <CustomLevelEditor
+      v-else-if="screen.view === 'custom-editor'"
+      :key="screen.id ?? 'new'"
+      :level-id="screen.id"
+      :initial="editorInitial(screen.id)"
+      @save="onEditorSave"
+      @delete="onEditorDelete"
+      @close="backFromCustom"
+    />
     <LeaderboardView
       v-else-if="screen.view === 'leaderboard'"
       :initial-scope="leaderboardState.scope"
       :initial-level="leaderboardState.level"
+      :initial-custom="leaderboardState.custom"
       @play="openGame"
+      @play-custom="openCustom"
+      @play-tracking="level => navigate({ view: 'tracking', level })"
       @player="uid => navigate({ view: 'player', uid })"
-      @state-change="(scope, level) => Object.assign(leaderboardState, { scope, level })"
+      @state-change="(scope, level, custom) => Object.assign(leaderboardState, { scope, level, custom })"
     />
     <ProfileView v-else-if="screen.view === 'me'" @play="openGame" @feedback="navigate({ view: 'feedback' })" />
     <PlayerProfileView
@@ -268,17 +354,21 @@ onBeforeUnmount(() => {
       @back="returnTo('me')"
     />
     <GameView
-      v-else-if="screen.view === 'game'"
-      :key="`${screen.ruleset}:${screen.level}:${screen.seed ?? 'canon'}`"
-      :level="screen.level"
+      v-else-if="screen.view === 'game' || screen.view === 'custom'"
+      :key="screen.view === 'custom' ? `custom:${screen.custom}:${screen.seed ?? 'canon'}` : `${screen.ruleset}:${screen.level}:${screen.seed ?? 'canon'}`"
+      :level="screen.view === 'custom' ? 0 : screen.level"
       :seed="screen.seed"
-      :ruleset="screen.ruleset"
+      :ruleset="screen.view === 'custom' ? 'v3' : screen.ruleset"
+      :custom="screen.view === 'custom' ? screen.custom : null"
+      :custom-share-url="customShareUrl"
       :return-to-previous="position.from === 'leaderboard' || position.from === 'me'"
       :external-pause="settingsOpen || !!leaveAction"
       :share-url="shareUrl"
       @exit="returnFromGame"
       @return="returnFromGame"
       @navigate="openGame"
+      @navigate-custom="openCustom"
+      @edit-custom="id => navigate({ view: 'custom-editor', id })"
       @activity-change="active => gameInProgress = active"
       @seed-change="updateSeed"
     />
@@ -315,5 +405,6 @@ onBeforeUnmount(() => {
       @confirm="confirmLeave"
       @cancel="leaveAction = null"
     />
+    <CopyLinkDialog v-if="shareFallbackUrl" :url="shareFallbackUrl" @close="closeShareFallback" />
   </div>
 </template>

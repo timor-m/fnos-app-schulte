@@ -132,6 +132,7 @@ function selectVector(event: PointerEvent | TouchEvent) {
       :data-cell-index="index"
       :class="{ wrong: wrongId === cell.id, distractor: cell.kind === 'distractor' }"
       :disabled="!active || paused || preview"
+      :data-flip-id="cell.id"
       :aria-label="cell.kind === 'target' ? `数字 ${cell.label}` : `干扰项 ${cell.label}`"
       @click="activateCell($event, cell)"
     >
@@ -156,7 +157,7 @@ function selectVector(event: PointerEvent | TouchEvent) {
       <rect class="vector-input-plane" x="0" y="0" width="1000" height="1000" />
       <g class="vector-guides" aria-hidden="true">
         <template v-for="(guide, index) in spec.guides" :key="index">
-          <path v-if="guide.kind === 'path'" class="vector-guide" :d="guide.d" />
+          <path v-if="guide.kind === 'path'" class="vector-guide" :d="guide.d" :stroke-dasharray="guide.dash ? '16 14' : undefined" />
           <circle
             v-else-if="guide.kind === 'circle'"
             class="vector-guide"
@@ -189,6 +190,7 @@ function selectVector(event: PointerEvent | TouchEvent) {
         :key="cell.id"
         class="vector-cell"
         :class="{ wrong: wrongId === cell.id, distractor: cell.kind === 'distractor' }"
+        :data-flip-id="cell.id"
         role="button"
         :tabindex="active && !paused && !preview ? 0 : -1"
         :aria-label="cell.kind === 'target' ? `数字 ${cell.label}` : `干扰项 ${cell.label}`"

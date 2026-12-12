@@ -20,8 +20,11 @@ export default defineEventHandler((event) => {
 
   const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
   const weekly = db
-    .prepare("SELECT COUNT(*) AS count FROM plays WHERE uid = ? AND played_at >= ?")
-    .get(identity.uid, weekAgo) as { count: number };
+    .prepare(
+      `SELECT COUNT(CASE WHEN played_at >= ? THEN 1 END) AS count
+       FROM (SELECT played_at FROM plays WHERE uid = ? UNION ALL SELECT played_at FROM custom_plays WHERE uid = ?)`
+    )
+    .get(weekAgo, identity.uid, identity.uid) as { count: number };
 
   const completedLevels = new Set(records.map((r) => r.level));
   const bands = LEVEL_BANDS.map((band) => {
@@ -33,6 +36,8 @@ export default defineEventHandler((event) => {
   });
 
   const recent = recentPlays(db, identity.uid, RECENT_PLAYS_PAGE_SIZE);
+  const customCompleted = db.prepare("SELECT COUNT(*) AS count FROM custom_bests WHERE uid = ?").get(identity.uid) as { count: number };
+  const trackingCompleted = db.prepare("SELECT COUNT(*) AS count FROM tracking_bests WHERE uid = ?").get(identity.uid) as { count: number };
 
   return ok({
     user: identity,
@@ -41,7 +46,9 @@ export default defineEventHandler((event) => {
       totalPlays,
       totalBestMs,
       avgBestMs: records.length > 0 ? Math.round(totalBestMs / records.length) : 0,
-      weekPlays: weekly.count
+      weekPlays: weekly.count,
+      customCompleted: customCompleted.count,
+      trackingCompleted: trackingCompleted.count
     },
     records,
     bands,
