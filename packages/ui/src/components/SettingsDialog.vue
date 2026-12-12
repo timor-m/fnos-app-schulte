@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { ChevronRight, Info, Trash2, X } from "lucide-vue-next";
+import { onBeforeUnmount, onMounted, watch } from "vue";
+import { ChevronRight, Info, Trash2, Volume2, X } from "lucide-vue-next";
 import type { GameSettings } from "../game/storage";
+import { previewSequence, previewSound, stopSounds } from "../game/sound";
+import { SOUND_THEMES, type SoundTheme } from "../game/tones";
 
 const props = defineProps<{
   settings: GameSettings;
@@ -17,6 +20,23 @@ const emit = defineEmits<{
   (e: "account"): void;
 }>();
 
+const options = [
+  { key: "comboSound", label: "连击和音" },
+  { key: "countdownSound", label: "最后 3 秒提示" }
+] as const;
+
+function selectTheme(soundTheme: SoundTheme) {
+  emit("update", { soundTheme });
+  previewSound();
+}
+
+function setVolume(event: Event) {
+  emit("update", { volume: (event.target as HTMLInputElement).valueAsNumber });
+}
+
+onMounted(stopSounds);
+onBeforeUnmount(stopSounds);
+watch(() => props.inactive, inactive => { if (inactive) stopSounds(); });
 </script>
 
 <template>
@@ -31,7 +51,7 @@ const emit = defineEmits<{
     @click.self="emit('close')"
     @cancel.prevent="emit('close')"
   >
-    <div class="dialog">
+    <div class="dialog settings-panel">
       <div class="dialog-head">
         <h2>设置</h2>
         <button class="icon-btn" type="button" aria-label="关闭" @click="emit('close')">
@@ -42,7 +62,7 @@ const emit = defineEmits<{
       <div class="setting-row">
         <div>
           <strong>音效</strong>
-          <p>点按与通关时播放提示音</p>
+          <p>{{ props.settings.sound ? "点按、阶段切换与结算提示" : "已关闭全部游戏音效" }}</p>
         </div>
         <button
           type="button"
@@ -56,6 +76,35 @@ const emit = defineEmits<{
           <span></span>
         </button>
       </div>
+
+      <section v-if="props.settings.sound" class="audio-options" aria-label="音效设置">
+        <div class="audio-row">
+          <strong>音效主题</strong>
+          <button type="button" class="listen-btn" :disabled="!props.settings.volume" @click="previewSequence">
+            <Volume2 :size="16" />试听
+          </button>
+        </div>
+        <div class="audio-themes" role="group" aria-label="音效主题">
+          <button v-for="(name, key) in SOUND_THEMES" :key="key" type="button"
+            :aria-pressed="props.settings.soundTheme === key" @click="selectTheme(key)">
+            {{ name }}
+          </button>
+        </div>
+        <label class="audio-row audio-volume">
+          音量
+          <input type="range" min="0" max="100" step="1" aria-label="音量" :value="props.settings.volume"
+            :aria-valuetext="props.settings.volume + '%'" @input="setVolume" @change="previewSound" />
+          <span>{{ props.settings.volume }}%</span>
+        </label>
+        <div v-for="item in options" :key="item.key" class="audio-row">
+          {{ item.label }}
+          <button type="button" role="switch" class="switch" :class="{ on: props.settings[item.key] }"
+            :aria-label="item.label" :aria-checked="props.settings[item.key]"
+            @click="emit('update', { [item.key]: !props.settings[item.key] })">
+            <span></span>
+          </button>
+        </div>
+      </section>
 
       <div class="setting-row">
         <div>
@@ -78,7 +127,7 @@ const emit = defineEmits<{
       <div class="setting-row danger">
         <div>
           <strong>清理缓存</strong>
-          <p>清理本机保存的成绩、进度与解锁记录</p>
+          <p>清理本机成绩缓存，保留自建关卡</p>
         </div>
         <button type="button" class="btn danger" @click="emit('clear')"><Trash2 :size="15" />清理</button>
       </div>

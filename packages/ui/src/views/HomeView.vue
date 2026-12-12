@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { Lock, Medal, Play, Plus, RefreshCw, Shuffle, Star, Timer } from "lucide-vue-next";
+import { Bookmark, Lock, Medal, Play, Plus, RefreshCw, Shuffle, Star, Timer } from "lucide-vue-next";
 import {
   LEVEL_BANDS,
   MAX_LEVEL,
   SEQUENTIAL_FROM_LEVEL,
   buildCustomPreview,
   compareCustomDifficulty,
+  customRuleLabels,
+  customShapeLabel,
   describeCustomConfig,
   dynamicSwapMsForLevel,
   isLevelUnlocked,
@@ -26,7 +28,7 @@ import {
   nextTrainingLevel
 } from "../game/storage";
 import { formatElapsed, rateTime } from "../game/format";
-import { fetchFamilyCustomLevels, fetchMe, syncPendingScores, type FamilyCustomLevel } from "../game/api";
+import { fetchFamilyCustomLevels, fetchMe, sharedTitle, syncPendingScores, type FamilyCustomLevel } from "../game/api";
 import LayoutUnlockDialog from "../components/LayoutUnlockDialog.vue";
 import BoardRenderer from "../components/BoardRenderer.vue";
 import ShapeIcon from "../components/ShapeIcon.vue";
@@ -190,18 +192,21 @@ onBeforeUnmount(() => {
   window.removeEventListener("scroll", onScroll);
 });
 
-// 点击未解锁关卡的轻提示（disabled 按钮不触发事件，故锁定格保持可点击）
-const lockTip = ref("");
-let lockTipTimer: number | null = null;
+const tip = ref<{ text: string; icon: "lock" | "save" } | null>(null);
+let tipTimer: number | null = null;
+
+function showTip(text: string, icon: "lock" | "save") {
+  tip.value = { text, icon };
+  if (tipTimer !== null) window.clearTimeout(tipTimer);
+  tipTimer = window.setTimeout(() => (tip.value = null), 2200);
+}
 
 function onLevelTap(item: { level: number; locked: boolean }) {
   if (!item.locked) {
     emit("start", item.level);
     return;
   }
-  lockTip.value = `第 ${item.level} 关还未解锁，先通关第 ${item.level - 1} 关`;
-  if (lockTipTimer !== null) window.clearTimeout(lockTipTimer);
-  lockTipTimer = window.setTimeout(() => (lockTip.value = ""), 2200);
+  showTip(`第 ${item.level} 关还未解锁，先通关第 ${item.level - 1} 关`, "lock");
 }
 
 // ---- 自定义关卡页签 ----
@@ -233,6 +238,8 @@ const customEntries = computed(() =>
         id,
         number: index + 1,
         ...entry,
+        // 自动生成的分享标题已包含规则，卡片把它们单列，保留用户起的名字。
+        cardTitle: entry.name === sharedTitle(entry.config) ? customShapeLabel(entry.config.shape) : entry.name,
         best,
         players: familyInfo?.players ?? 0,
         isFastest: best !== null && familyInfo !== undefined && best <= familyInfo.fastestMs,
@@ -253,12 +260,13 @@ const familyOnlyCustom = computed(() =>
 
 function adoptFamilyLevel(item: FamilyCustomLevel) {
   if (typeof item.config !== "object" || item.config === null) return;
-  saveCustomLevel(item.id, {
+  const saved = saveCustomLevel(item.id, {
     name: item.name || "家人分享的关卡",
-    config: item.config as CustomLevelConfig,
+    config: item.config,
     addedAt: Date.now()
   });
   customLibrary.value = loadCustomLibrary();
+  showTip(saved ? "已加入我的自定义关卡" : "本机存储不可用，仅本次有效", "save");
 }
 
 watch(() => props.tab, (tab) => {
@@ -266,7 +274,7 @@ watch(() => props.tab, (tab) => {
 }, { immediate: true });
 
 onBeforeUnmount(() => {
-  if (lockTipTimer !== null) window.clearTimeout(lockTipTimer);
+  if (tipTimer !== null) window.clearTimeout(tipTimer);
   if (refreshStatusTimer !== null) window.clearTimeout(refreshStatusTimer);
 });
 </script>
@@ -453,7 +461,7 @@ onBeforeUnmount(() => {
             type="button"
             class="custom-cell-open"
             :title="`开始 ${entry.name}`"
-            :aria-label="`开始 ${entry.name}，${describeCustomConfig(entry.config)}`"
+            :aria-label="`开始 ${entry.cardTitle}，${describeCustomConfig(entry.config)}`"
             @click="emit('start-custom', entry.id)"
           >
             <span class="custom-cell-num" aria-hidden="true">{{ entry.number }}</span>
@@ -471,8 +479,11 @@ onBeforeUnmount(() => {
             <span class="custom-cell-preview" aria-hidden="true">
               <BoardRenderer v-if="entry.spec" :spec="entry.spec" preview />
             </span>
-            <span class="custom-cell-title">{{ entry.name }}</span>
-            <span class="custom-cell-info">{{ describeCustomConfig(entry.config) }}</span>
+            <span class="custom-cell-title">{{ entry.cardTitle }}</span>
+            <span class="custom-details">
+              <span>{{ entry.config.targetCount }} 个数字</span>
+              <span v-for="label in customRuleLabels(entry.config)" :key="label">{{ label }}</span>
+            </span>
             <span v-if="entry.best !== null" class="lc-bottom">
               <span class="lc-result">{{ formatElapsed(entry.best) }}</span>
               <Medal v-if="entry.isFastest" :size="14" aria-label="本关最快" />
@@ -483,18 +494,26 @@ onBeforeUnmount(() => {
 
       <section v-if="familyOnlyCustom.length" class="family-custom" aria-label="家人玩过的自定义关">
         <h2>家人玩过的自定义关</h2>
-        <p class="family-hint">他们在自己的设备上创建并完成了这些挑战，保存后也能在你的设备上随时练习。</p>
+        <p class="family-hint">点卡片直接挑战，保存到本机后可反复练习或编辑。</p>
         <div class="rank-list">
           <div v-for="item in familyOnlyCustom" :key="item.id" class="rank-row">
-            <span class="custom-card-preview small" aria-hidden="true">
-              <BoardRenderer v-if="item.spec" :spec="item.spec" preview />
-            </span>
-            <button type="button" class="rank-name player-name-link" @click="emit('start-custom', item.id)">
-              {{ item.name || "家人分享的关卡" }}
-              <em v-if="item.best !== null" class="mono"> · 我的最佳 {{ formatElapsed(item.best) }}</em>
+            <button type="button" class="family-open" @click="emit('start-custom', item.id)">
+              <span class="custom-card-preview small" aria-hidden="true">
+                <BoardRenderer v-if="item.spec" :spec="item.spec" preview />
+              </span>
+              <span>
+                <strong>{{ customShapeLabel(item.config.shape) }} · {{ item.config.targetCount }} 个数字</strong>
+                <span class="custom-details">
+                  <span v-for="label in customRuleLabels(item.config)" :key="label">{{ label }}</span>
+                  <span v-if="item.best !== null" class="family-best">我的最佳 {{ formatElapsed(item.best) }}</span>
+                </span>
+              </span>
+              <span class="rank-stat hide-sm">{{ item.players }} 人参与</span>
             </button>
-            <span class="rank-stat hide-sm">{{ item.players }} 人参与</span>
-            <button type="button" class="btn" @click="adoptFamilyLevel(item)">保存到我的关卡库</button>
+            <button type="button" class="family-save" :aria-label="`保存到本机：${item.name}`"
+              title="保存到我的自定义关卡" @click="adoptFamilyLevel(item)">
+              <Bookmark :size="16" aria-hidden="true" />保存
+            </button>
           </div>
         </div>
       </section>
@@ -502,7 +521,9 @@ onBeforeUnmount(() => {
       <p class="home-tip">关卡按难度排列。修改配置会另存为新关卡，原关卡和成绩保留。</p>
     </template>
 
-    <div v-if="lockTip" class="toast" role="status"><Lock :size="14" />{{ lockTip }}</div>
+    <div v-if="tip" class="toast" role="status">
+      <Lock v-if="tip.icon === 'lock'" :size="14" /><Bookmark v-else :size="14" />{{ tip.text }}
+    </div>
 
     <LayoutUnlockDialog
       v-if="missedUnlock"

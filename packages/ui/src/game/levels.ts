@@ -864,12 +864,16 @@ export function customShapeLabel(shape: BoardShape | "drawn"): string {
   return shape === "drawn" ? "手绘图形" : shapeName(shape);
 }
 
-export function describeCustomConfig(config: CustomLevelConfig): string {
-  const parts = [`${config.targetCount} 个数字`];
+export function customRuleLabels(config: CustomLevelConfig): string[] {
+  const parts: string[] = [];
   if (config.distractorCount) parts.push(`${config.distractorCount} 个干扰项`);
   parts.push(config.timeLimitMs !== null ? `限时 ${Math.round(config.timeLimitMs / 1000)} 秒` : "不限时");
   if (config.dynamicSwapMs) parts.push(`每 ${Math.round(config.dynamicSwapMs / 1000)} 秒重排`);
-  return parts.join(" · ");
+  return parts;
+}
+
+export function describeCustomConfig(config: CustomLevelConfig): string {
+  return [`${config.targetCount} 个数字`, ...customRuleLabels(config)].join(" · ");
 }
 
 /**

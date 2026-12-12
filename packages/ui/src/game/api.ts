@@ -219,7 +219,7 @@ export type FamilyCustomLevel = {
   lastPlayedAt: number;
 };
 
-function sharedTitle(config: CustomLevelConfig) {
+export function sharedTitle(config: CustomLevelConfig) {
   const parts = [customShapeLabel(config.shape), `${config.targetCount} 个数字`];
   if (config.distractorCount) parts.push(`${config.distractorCount} 个干扰项`);
   if (config.timeLimitMs) parts.push(`${config.timeLimitMs / 1000}s`);

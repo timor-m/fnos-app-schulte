@@ -49,16 +49,7 @@ import {
   type GameSettings
 } from "../game/storage";
 import { formatCountdown, formatElapsed } from "../game/format";
-import {
-  preloadAudio,
-  playComplete,
-  playError,
-  playFail,
-  playStart,
-  playTap,
-  playTick,
-  unlockAudio
-} from "../game/sound";
+import { createCountdown, playComplete, playError, playFail, playStart, playTap, stopSounds } from "../game/sound";
 import { publishCustomLevel, fetchCustomBoard, fetchCustomLevelConfig, fetchLevelBoard, syncScore, type ScoreSyncStatus } from "../game/api";
 import CompleteDialog from "../components/CompleteDialog.vue";
 import FailDialog from "../components/FailDialog.vue";
@@ -228,8 +219,7 @@ const effectsLayer = ref<InstanceType<typeof EffectsCanvas> | null>(null);
 let timer: number | null = null;
 let startedAt = 0;
 let accumulated = 0;
-let tapSoundFrame: number | null = null;
-let lastTickSecond = -1;
+const countdown = createCountdown();
 
 const best = ref<number | null>(customIdValue ? customBestTime(customIdValue) : bestTime(props.level, props.ruleset));
 const warmupTargets = 5;
@@ -287,13 +277,7 @@ function tick() {
   elapsed.value = accumulated + (performance.now() - startedAt);
   if (timeLimit.value !== null && !finished.value && !failed.value) {
     const remainMs = timeLimit.value - elapsed.value;
-    if (remainMs > 0 && remainMs <= 5000) {
-      const second = Math.ceil(remainMs / 1000);
-      if (second !== lastTickSecond) {
-        lastTickSecond = second;
-        safeSound(playTick);
-      }
-    }
+    countdown(remainMs);
     if (elapsed.value >= timeLimit.value) {
       fail();
     }
@@ -326,8 +310,7 @@ function begin(event?: Event, practice = false) {
   if (event instanceof MouseEvent && event.detail === 0) {
     void nextTick(() => boardShell.value?.querySelector<HTMLElement | SVGElement>(".cell, .vector-cell")?.focus());
   }
-  if (settings.sound) unlockAudio();
-  if (settings.sound) safeSound(playStart);
+  playStart();
 }
 
 function stopTimer() {
@@ -347,36 +330,12 @@ function vibrate(pattern: number | number[]) {
   }
 }
 
-function safeSound(play: () => void) {
-  // 音效必须在状态更新之后调用，且任何异常都不能吞掉这次点按
-  if (!settings.sound) return;
-  try {
-    play();
-  } catch {
-    // 音频上下文不可用时静默降级
-  }
-}
-
-function queueTapSound() {
-  if (!settings.sound) return;
-  if (tapSoundFrame !== null) return;
-  tapSoundFrame = window.requestAnimationFrame(() => {
-    tapSoundFrame = null;
-    safeSound(playTap);
-  });
-}
-
-function cancelTapSound() {
-  if (tapSoundFrame !== null) window.cancelAnimationFrame(tapSoundFrame);
-  tapSoundFrame = null;
-}
-
 function markWrong(cell: CellSpec, point: { x: number; y: number }) {
   errors.value += 1;
   streak.value = 0;
   wrongId.value = cell.id;
   effectsLayer.value?.wrong(point.x, point.y);
-  safeSound(playError);
+  playError();
   vibrate(30);
   window.setTimeout(() => {
     if (wrongId.value === cell.id) wrongId.value = null;
@@ -398,7 +357,6 @@ function tapCell(cell: CellSpec, point: { x: number; y: number }) {
   if (cell.sequenceValue === target.value) {
     target.value += 1;
     streak.value += 1;
-    queueTapSound();
     effectsLayer.value?.burst(point.x, point.y, cell.bg, cell.label);
     if (streak.value % 5 === 0) {
       effectsLayer.value?.combo(point.x, point.y, `连击 x${streak.value}`);
@@ -406,6 +364,8 @@ function tapCell(cell: CellSpec, point: { x: number; y: number }) {
     if (target.value > total.value) {
       if (practicing.value) endWarmup(true);
       else finish();
+    } else {
+      playTap(streak.value);
     }
   } else {
     // 点大了或回头点已完成的数字，都算作失误并给出反馈
@@ -419,17 +379,18 @@ function finish() {
   stopSwap();
   finished.value = true;
   emit("activity-change", false);
-  cancelTapSound();
-  safeSound(playComplete);
   vibrate(60);
 
   const ms = Math.round(elapsed.value);
   isLevelBest.value = false;
   if (!isValidScoreTime(ms)) {
     isNewBest.value = false;
+    playComplete(false);
     syncStatus.value = "rejected";
     return;
   }
+  // 只在打破已有个人最佳时加和弦，首次通关和异步补传不重复庆祝。
+  playComplete(best.value !== null && ms < best.value);
   // 本地先记录保证界面即时反馈，同时上报服务器（排行榜与个人档案）
   if (customIdValue && customConfig.value) {
     const localBest = saveCustomRecord(customIdValue, ms);
@@ -462,8 +423,7 @@ function fail() {
   stopSwap();
   failed.value = true;
   emit("activity-change", false);
-  cancelTapSound();
-  safeSound(playFail);
+  playFail();
   vibrate([60, 40, 60]);
 }
 
@@ -473,6 +433,7 @@ function pauseGame() {
   stopTimer();
   stopSwap();
   paused.value = true;
+  stopSounds();
 }
 
 function togglePause() {
@@ -494,7 +455,7 @@ function resetState() {
   stopSwap();
   swappedCells.value = null;
   swapCount.value = 0;
-  cancelTapSound();
+  stopSounds();
   target.value = 1;
   errors.value = 0;
   streak.value = 0;
@@ -508,11 +469,13 @@ function resetState() {
   isNewBest.value = false;
   isLevelBest.value = false;
   wrongId.value = null;
-  lastTickSecond = -1;
+  countdown(null);
 }
 
 function endWarmup(completed: boolean) {
+  const finalStreak = streak.value;
   resetState();
+  if (completed) playTap(finalStreak);
   warmup.value = completed ? "finished" : null;
   void nextTick(() => startButton.value?.focus({ preventScroll: true }));
 }
@@ -629,8 +592,6 @@ watch(
 );
 
 onMounted(() => {
-  // 进入对局页即开始加载音效资源，点击开始时只负责解锁与播放。
-  if (settings.sound) preloadAudio();
   if (customIdValue) {
     const library = loadCustomLibrary();
     const local = library[customIdValue];
@@ -670,7 +631,7 @@ onBeforeUnmount(() => {
   window.clearTimeout(shareErrorTimer);
   stopTimer();
   stopSwap();
-  cancelTapSound();
+  stopSounds();
   window.removeEventListener("keydown", onKeydown);
   currentResult = null;
   window.removeEventListener("blur", onWindowBlur);

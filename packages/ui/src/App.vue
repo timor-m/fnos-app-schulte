@@ -17,7 +17,7 @@ import { isValidTrackingLevel } from "../../shared/tracking";
 import { clampLevel, customId, parseSeed, type Ruleset } from "./game/levels";
 import { clearAllData, loadCustomLibrary, loadSettings, removeCustomLevel, saveCustomLevel, saveSettings, setScoreOwner, type GameSettings } from "./game/storage";
 import { fetchSession, syncPendingScores, type SessionInfo } from "./game/api";
-import { preloadAudio } from "./game/sound";
+import { configureSound, resumeOnGesture, stopSounds } from "./game/sound";
 import appIcon from "./assets/app-icon.png";
 
 const FeedbackView = defineAsyncComponent(() => import("./views/FeedbackView.vue"));
@@ -80,11 +80,16 @@ const leaveAction = shallowRef<(() => void) | null>(null);
 const leaderboardState = reactive({ scope: "overall" as "overall" | "level" | "custom" | "tracking", tracking: null as number | null, level: 1, custom: null as string | null });
 const settings = reactive<GameSettings>(loadSettings());
 provide("settings", settings);
+configureSound(settings);
+
+function onAudioVisibility() {
+  if (document.hidden) stopSounds();
+}
 
 function updateSettings(patch: Partial<GameSettings>) {
   Object.assign(settings, patch);
   saveSettings({ ...settings });
-  if (patch.sound) preloadAudio();
+  configureSound(settings);
 }
 
 let position: Position = history.state?.schulte ?? { index: 0, from: null };
@@ -249,11 +254,14 @@ onMounted(() => {
       navigate(initial);
     } else navigate(initial, true);
   }
+  document.addEventListener("visibilitychange", onAudioVisibility);
   window.addEventListener("popstate", onHistory);
   window.addEventListener("online", onOnline);
   void loadSession();
 });
 onBeforeUnmount(() => {
+  stopSounds();
+  document.removeEventListener("visibilitychange", onAudioVisibility);
   window.removeEventListener("popstate", onHistory);
   window.removeEventListener("online", onOnline);
   window.removeEventListener("beforeunload", onUnload);
@@ -269,7 +277,8 @@ onBeforeUnmount(() => {
     </div>
   </main>
   <LoginView v-else-if="loginRequired" :initial-username="session.username" :must-change="!!session.mustChangePassword" :notice="loginNotice" @success="loadSession" />
-  <div v-else class="app-shell">
+  <div v-else class="app-shell"
+    @pointerdown.capture="resumeOnGesture" @touchend.capture.passive="resumeOnGesture" @keydown.capture="resumeOnGesture">
     <header class="topbar">
       <button class="brand" type="button" @click="goTab('home')">
         <img class="brand-mark" :src="appIcon" alt="舒尔特训练" width="34" height="34" />

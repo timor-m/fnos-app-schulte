@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { preloadAudio, playComplete, playError, playFail, playStart, playTap, unlockAudio } from "../game/sound";
+import { createCountdown, playComplete, playError, playFail, playPhase, playStart, playTap, stopSounds } from "../game/sound";
 import type { GameSettings } from "../game/storage";
 import EffectsCanvas from "../components/EffectsCanvas.vue";
 import { ArrowLeft, Crown, Eye, Lock, Medal, Pause, Play, RotateCcw, Star, Timer, Trophy } from "lucide-vue-next";
@@ -41,6 +41,7 @@ const CELL_BGS = ["#ffffff", "#eaf4ec", "#fdf0e2", "#eef3f9", "#f5f4e1"];
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 const phase = ref<Phase>("list");
+const countdown = createCountdown();
 const settings = inject<GameSettings>("settings")!;
 const effectsLayer = ref<InstanceType<typeof EffectsCanvas> | null>(null);
 const streak = ref(0);
@@ -53,13 +54,6 @@ function showStageTip(text: string) {
   stageTip.value = text;
   if (stageTipTimer !== null) window.clearTimeout(stageTipTimer);
   stageTipTimer = window.setTimeout(() => { stageTip.value = ""; }, 1600);
-}
-
-function safeSound(play: () => void) {
-  if (!settings.sound) return;
-  try {
-    play();
-  } catch { /* 音频上下文不可用时静默降级 */ }
 }
 
 function vibrate(pattern: number | number[]) {
@@ -171,6 +165,7 @@ function onScroll() {
 window.addEventListener("scroll", onScroll, { passive: true });
 
 function stopAll() {
+  stopSounds();
   if (raf !== null) cancelAnimationFrame(raf);
   raf = null;
   if (tickTimer !== null) window.clearInterval(tickTimer);
@@ -332,6 +327,7 @@ function tick() {
     fail();
     return;
   }
+  countdown(limit === null ? null : limit - elapsed.value);
   if (left <= 0) {
     if (phase.value === "observe") enterSeek();
     else enterObserve();
@@ -342,6 +338,7 @@ const STILL_MS = 1000;
 
 function startPhase(next: "observe" | "seek") {
   phase.value = next;
+  if (next === "seek" || round.value > 1) playPhase(next);
   phaseStartedAt = now();
   phaseAccum = 0;
   phaseLeft.value = currentPhaseDuration();
@@ -383,10 +380,8 @@ function start(lv: number) {
   emit("activity-change", true);
   emit("level-change", lv);
   window.scrollTo(0, 0);
-  if (settings.sound) {
-    unlockAudio();
-    safeSound(playStart);
-  }
+  countdown(null);
+  playStart();
   streak.value = 0;
   level.value = lv;
   profile.value = trackingProfile(lv);
@@ -435,10 +430,11 @@ async function retryResult() {
 function finish() {
   stopAll();
   emit("activity-change", false);
-  safeSound(playComplete);
   vibrate(60);
   const ms = Math.round(elapsed.value);
-  isNewBest.value = ms < (bestMap.value[level.value] ?? Infinity);
+  const previous = bestMap.value[level.value];
+  isNewBest.value = ms < (previous ?? Infinity);
+  playComplete(previous != null && isNewBest.value);
   const queued = enqueueScore({ level: 0, ms, errors: errors.value, seed: seed.value, tracking: level.value });
   currentResult = queued.score;
   resultPersisted = queued.persisted;
@@ -450,7 +446,7 @@ function finish() {
 function fail() {
   stopAll();
   emit("activity-change", false);
-  safeSound(playFail);
+  playFail();
   vibrate([60, 40, 60]);
   phase.value = "failed";
 }
@@ -541,18 +537,18 @@ function chooseCell(hit: CellSpec, point: { x: number; y: number }) {
   if (hit.sequenceValue === target.value) {
     target.value += 1;
     streak.value += 1;
-    safeSound(playTap);
     effectsLayer.value?.burst(point.x, point.y, hit.bg, hit.label);
     if (streak.value % 5 === 0) {
       effectsLayer.value?.combo(point.x, point.y, `连击 x${streak.value}`);
     }
     if (target.value > profile.value.targetCount) finish();
+    else playTap(streak.value);
     return;
   }
 
   errors.value += 1;
   streak.value = 0;
-  safeSound(playError);
+  playError();
   effectsLayer.value?.wrong(point.x, point.y);
   vibrate(30);
   wrongId.value = hit.id;
@@ -564,7 +560,6 @@ function onVisibility() {
 }
 
 document.addEventListener("visibilitychange", onVisibility);
-if (settings.sound) preloadAudio();
 watch(() => props.externalPause, active => {
   if (active && !paused.value) togglePause();
 });

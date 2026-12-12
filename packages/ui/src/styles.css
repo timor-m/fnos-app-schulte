@@ -1764,6 +1764,108 @@ button {
 
 /* ---------- 设置 ---------- */
 
+.settings-panel {
+  padding: clamp(14px, 5vw, 22px);
+}
+
+.settings-panel .setting-row {
+  padding: 10px 0;
+}
+
+@media (max-height: 650px) {
+  .settings-panel .setting-row {
+    padding: 7px 0;
+  }
+
+  .settings-panel .audio-options {
+    padding-block: 0 3px;
+    margin-bottom: 6px;
+  }
+}
+
+.settings-panel .switch::before {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+
+.audio-options {
+  padding: 4px 14px 8px;
+  margin-bottom: 12px;
+  background: var(--brand-soft);
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+.audio-row,
+.listen-btn {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  gap: 8px;
+}
+
+.audio-row {
+  justify-content: space-between;
+}
+
+.listen-btn {
+  background: transparent;
+  color: var(--brand-deep);
+  border: 0;
+  padding: 0 4px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.listen-btn:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.audio-themes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.audio-themes button {
+  min-height: 38px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.audio-themes button[aria-pressed="true"] {
+  background: var(--action);
+  color: white;
+  font-weight: 700;
+}
+
+.audio-volume {
+  margin-top: 5px;
+}
+
+.audio-volume input {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  margin: 0;
+  height: 38px;
+  accent-color: var(--action);
+  cursor: pointer;
+}
+
+.audio-volume span {
+  width: 4ch;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 .setting-row {
   display: flex;
   align-items: center;
@@ -3344,7 +3446,49 @@ html.embedded-webview .game .progress-fill {
 .family-custom { margin-top: 26px; }
 .family-custom h2 { font-size: 15px; }
 .family-hint { margin: 4px 0 10px; color: var(--text-soft); font-size: 12px; }
-.family-custom .rank-row { display: flex; align-items: center; gap: 10px; }
+.family-custom .family-hint { margin-top: 6px; color: var(--muted); }
+.family-custom .rank-row { gap: 0; padding: 0 6px 0 0; }
+.family-open, .family-save {
+  display: flex;
+  align-items: center;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+}
+.family-open {
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
+  padding: 12px;
+  text-align: left;
+  font-size: 15px;
+}
+.family-open .rank-stat { margin-left: auto; white-space: nowrap; }
+.family-open .custom-details { margin-top: 3px; }
+.custom-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.custom-details > span { white-space: nowrap; }
+.family-best, .family-open:hover strong { color: var(--brand-deep); }
+.family-save {
+  flex: none;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 10px;
+  color: var(--brand-deep);
+  font-size: 13px;
+  font-weight: 600;
+}
+.family-save:active { background: var(--brand-soft); }
+@media (hover: hover) {
+  .family-save:hover { background: var(--brand-soft); }
+}
+.family-open:focus-visible, .family-save:focus-visible { outline: 2px solid var(--brand); }
 
 .rank-row.as-button {
   display: flex;
@@ -3473,7 +3617,6 @@ html.embedded-webview .game .progress-fill {
 .custom-level-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 236px), 1fr)); }
 .custom-cell { position: relative; padding: 0; min-height: 102px; height: auto; }
 .custom-cell-title { font-size: 15px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
-.custom-cell-info { font-size: 12px; color: var(--text-soft); line-height: 1.45; }
 .custom-cell-open .lc-bottom { margin: 0; }
 .custom-cell-open .lc-stars { top: 7px; right: 10px; }
 .custom-cell-open {
@@ -3504,7 +3647,7 @@ html.embedded-webview .game .progress-fill {
   pointer-events: none;
 }
 .custom-cell-preview .board { --board-size: 46px; width: 46px; height: 46px; }
-.custom-cell .lc-bottom { justify-content: center; }
+.custom-cell .lc-bottom { justify-content: flex-start; }
 
 /* ---- 成绩同步状态条 ---- */
 

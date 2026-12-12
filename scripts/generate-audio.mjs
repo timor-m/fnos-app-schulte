@@ -1,44 +1,18 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { createJiti } from "jiti";
 
-const sampleRate = 22_050;
-const root = resolve("packages/ui/src/assets/audio");
+const jiti = createJiti(import.meta.url);
+const { synthesize, SAMPLE_RATE: sampleRate, SOUND_THEMES } = await jiti.import("../packages/ui/src/game/tones.ts");
+const { DEFAULT_SETTINGS } = await jiti.import("../packages/ui/src/game/storage.ts");
+const root = resolve("dist/audio-preview");
 
-function envelope(t, duration, attack = 0.008, release = 0.08) {
-  const attackGain = Math.min(1, t / attack);
-  const releaseGain = Math.min(1, Math.max(0, (duration - t) / release));
-  return attackGain * releaseGain;
-}
-
-function tone({ duration, frequencies, wave = "sine", volume = 0.25, decay = 0.08 }) {
-  const count = Math.ceil(duration * sampleRate);
-  const samples = new Float32Array(count);
-  for (let i = 0; i < count; i += 1) {
-    const t = i / sampleRate;
-    let value = 0;
-    for (const [frequency, level = 1] of frequencies) {
-      const phase = 2 * Math.PI * frequency * t;
-      value +=
-        wave === "triangle"
-          ? (2 / Math.PI) * Math.asin(Math.sin(phase)) * level
-          : Math.sin(phase) * level;
-    }
-    samples[i] = value * volume * envelope(t, duration, 0.006, decay);
-  }
-  return samples;
-}
-
-function mix(parts, duration) {
-  const count = Math.ceil(duration * sampleRate);
-  const samples = new Float32Array(count);
-  for (const { data, offset = 0, gain = 1 } of parts) {
-    const start = Math.floor(offset * sampleRate);
-    for (let i = 0; i < data.length && start + i < count; i += 1) {
-      samples[start + i] += data[i] * gain;
-    }
-  }
-  return samples;
-}
+// 同一段操作依次试听开局、五连击、失误、通关、追踪阶段切换和刷新纪录。
+const sequence = [
+  [0.08, "start"], [0.64, "tap"], [0.93, "tap"], [1.18, "tap"], [1.41, "tap"],
+  [1.63, "combo"], [1.98, "error"], [2.35, "tap"], [2.57, "tap"], [2.8, "complete"],
+  [4.2, "observe"], [4.8, "seek"], [5.45, "record"]
+];
 
 function writeWav(relativePath, samples) {
   const target = resolve(root, relativePath);
@@ -63,15 +37,13 @@ function writeWav(relativePath, samples) {
   return mkdir(dirname(target), { recursive: true }).then(() => writeFile(target, buffer));
 }
 
-const start = mix(
-  [
-    { data: tone({ duration: 0.18, frequencies: [[392, 0.7], [784, 0.14]], volume: 0.22, decay: 0.1 }) },
-    { data: tone({ duration: 0.28, frequencies: [[523, 0.7], [1_046, 0.12]], volume: 0.2, decay: 0.16 }), offset: 0.12 }
-  ],
-  0.45
-);
-
-// 其余音效（点按成功/失败、过关、解锁）使用 Mixkit 素材，见 packages/ui/src/game/sound.ts
-await Promise.all([writeWav("start-chime.wav", start)]);
-
-console.log("Generated local audio assets in", root);
+for (const theme of Object.keys(SOUND_THEMES)) {
+  const samples = new Float32Array(sampleRate * 6.6);
+  for (const [at, cue] of sequence) {
+    const data = synthesize(theme, cue);
+    const offset = Math.round(at * sampleRate);
+    samples.set(data, offset);
+  }
+  await writeWav(`schulte-${theme}.wav`, samples.map(value => value * DEFAULT_SETTINGS.volume / 100));
+}
+console.log("Generated audio previews in", root);

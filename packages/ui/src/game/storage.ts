@@ -1,3 +1,4 @@
+import { SOUND_THEMES, type SoundTheme } from "./tones";
 import { isValidTrackingLevel } from "../../../shared/tracking";
 import { isValidLevel, firstPlayableLevel, LAYOUT_UNLOCKS, type CustomLevelConfig, type LayoutUnlock, type Ruleset } from "./levels";
 
@@ -25,8 +26,17 @@ function accountKey(key: string): string | null {
   return owner ? accountPrefix(owner) + key : null;
 }
 
-export type GameSettings = { sound: boolean; haptics: boolean };
-export const DEFAULT_SETTINGS: GameSettings = { sound: true, haptics: true };
+export type GameSettings = {
+  sound: boolean;
+  haptics: boolean;
+  soundTheme: SoundTheme;
+  volume: number;
+  comboSound: boolean;
+  countdownSound: boolean;
+};
+export const DEFAULT_SETTINGS: GameSettings = {
+  sound: true, haptics: true, soundTheme: "clear", volume: 75, comboSound: true, countdownSound: true
+};
 
 function readJson<T>(key: string | null, fallback: T): T {
   if (key) {
@@ -184,7 +194,18 @@ export function removePendingScore(score: PendingScore): void {
 }
 
 export function loadSettings(): GameSettings {
-  return { ...DEFAULT_SETTINGS, ...readJson(SETTINGS_KEY, {}) };
+  const saved = readJson<Partial<GameSettings>>(SETTINGS_KEY, {});
+  const settings = { ...DEFAULT_SETTINGS };
+  for (const key of ["sound", "haptics", "comboSound", "countdownSound"] as const) {
+    if (typeof saved[key] === "boolean") settings[key] = saved[key];
+  }
+  if (typeof saved.soundTheme === "string" && Object.prototype.hasOwnProperty.call(SOUND_THEMES, saved.soundTheme)) {
+    settings.soundTheme = saved.soundTheme;
+  }
+  if (typeof saved.volume === "number" && Number.isFinite(saved.volume)) {
+    settings.volume = Math.max(0, Math.min(100, Math.round(saved.volume)));
+  }
+  return settings;
 }
 
 export function saveSettings(settings: GameSettings): void {
@@ -210,10 +231,10 @@ export function loadCustomLibrary(): Record<string, CustomLevelEntry> {
   return library as Record<string, CustomLevelEntry>;
 }
 
-export function saveCustomLevel(id: string, entry: CustomLevelEntry): void {
+export function saveCustomLevel(id: string, entry: CustomLevelEntry): boolean {
   const library = loadCustomLibrary();
   library[id] = entry;
-  writeJson(accountKey(CUSTOM_LIBRARY_KEY), library);
+  return writeJson(accountKey(CUSTOM_LIBRARY_KEY), library);
 }
 
 export function removeCustomLevel(id: string): void {

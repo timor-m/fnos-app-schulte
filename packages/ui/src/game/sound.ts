@@ -1,220 +1,132 @@
-// 点击成功/失败/过关音效来自 Mixkit（免费商用许可，无需署名）：
-// https://mixkit.co/free-sound-effects/game/ （2069 coin / 2569 negative / 2059 level completed）
-import completeUrl from "../assets/audio/sfx-complete.mp3";
-import correctUrl from "../assets/audio/sfx-correct.mp3";
-import failUrl from "../assets/audio/sfx-fail.mp3";
-import startUrl from "../assets/audio/start-chime.wav";
-import unlockUrl from "../assets/audio/sfx-unlock.mp3";
-import wrongUrl from "../assets/audio/sfx-wrong.mp3";
+import type { GameSettings } from "./storage";
+import { SAMPLE_RATE, synthesize, type Cue } from "./tones";
 
-let audioContext: AudioContext | null = null;
-let resumePromise: Promise<boolean> | null = null;
-const bufferCache = new Map<string, AudioBuffer>();
-const bufferPromises = new Map<string, Promise<AudioBuffer | null>>();
+type Voice = { source: AudioBufferSourceNode; gain: GainNode };
+type Channel = "hit" | "timer" | "event";
+const playing = new Map<Channel, Voice>();
+const buffers = new Map<Cue, AudioBuffer>();
+let context: AudioContext | undefined;
+let settings: GameSettings;
+let lastError = -Infinity;
+let pending: { cue: Cue; channel: Channel; time: number } | undefined;
 
-function getContext(): AudioContext | null {
-  try {
-    if (typeof window === "undefined") return null;
-    const Ctor =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return null;
-    if (audioContext?.state === "closed") audioContext = null;
-    if (!audioContext) {
-      try {
-        audioContext = new Ctor({ latencyHint: "interactive" });
-      } catch {
-        audioContext = new Ctor();
-      }
+export function configureSound(next: GameSettings) {
+  if (settings?.soundTheme !== next.soundTheme) {
+    stopSounds();
+    buffers.clear();
+  }
+  settings = { ...next };
+  if (!settings.sound || settings.volume === 0) stopSounds();
+  else if (context) {
+    for (const { gain } of playing.values()) {
+      gain.gain.setTargetAtTime(settings.volume / 100, context.currentTime, .01);
     }
-    return audioContext;
-  } catch {
-    return null;
   }
 }
 
-function ensureRunning(ctx: AudioContext): Promise<boolean> {
-  if (ctx.state === "running") return Promise.resolve(true);
-  if (resumePromise) return resumePromise;
-
-  resumePromise = ctx
-    .resume()
-    .then(() => ctx.state === "running")
-    .catch(() => false)
-    .finally(() => {
-      resumePromise = null;
-    });
-  return resumePromise;
-}
-
-function scheduleTone(
-  ctx: AudioContext,
-  frequency: number,
-  durationMs: number,
-  type: OscillatorType,
-  gainValue: number
-): void {
+// iOS WebView 可能在切换应用后挂起。只在交互时恢复，不排队补播过期提示。
+function unlockAudio() {
+  if (!settings?.sound || !settings.volume || document.hidden) return;
   try {
-    const oscillator = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const now = ctx.currentTime;
-    oscillator.type = type;
-    oscillator.frequency.value = frequency;
-    gain.gain.setValueAtTime(gainValue, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + durationMs / 1000);
-    oscillator.connect(gain).connect(ctx.destination);
-    oscillator.addEventListener(
-      "ended",
-      () => {
-        oscillator.disconnect();
-        gain.disconnect();
-      },
-      { once: true }
-    );
-    oscillator.start(now);
-    oscillator.stop(now + durationMs / 1000);
-  } catch {
-    // 音频不可用时静默降级，绝不影响点按逻辑
-  }
+    if (!context || context.state === "closed") {
+      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return;
+      try { context = new Ctor({ latencyHint: "interactive" }); }
+      catch { context = new Ctor(); }
+      context.onstatechange = () => {
+        if (context?.state !== "running" || !pending) return;
+        const { time, cue, channel } = pending;
+        pending = undefined;
+        if (performance.now() - time < 120) play(cue, channel);
+      };
+    }
+    if (context.state !== "running") void context.resume().catch(() => {});
+  } catch { /* 无音频设备时仍能训练。 */ }
 }
 
-function tone(frequency: number, durationMs: number, type: OscillatorType, gainValue: number): void {
-  const ctx = getContext();
-  if (!ctx) return;
-
-  if (ctx.state === "running") {
-    scheduleTone(ctx, frequency, durationMs, type, gainValue);
-    return;
-  }
-
-  void ensureRunning(ctx).then((ready) => {
-    if (ready) scheduleTone(ctx, frequency, durationMs, type, gainValue);
-  });
+export function resumeOnGesture() {
+  if (context && context.state !== "running") unlockAudio();
 }
 
-function loadBuffer(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
-  const cached = bufferCache.get(url);
-  if (cached) return Promise.resolve(cached);
-  const pending = bufferPromises.get(url);
-  if (pending) return pending;
-
-  const request = fetch(url)
-    .then((response) => {
-      if (!response.ok) throw new Error(`Audio request failed: ${response.status}`);
-      return response.arrayBuffer();
-    })
-    .then((data) => ctx.decodeAudioData(data))
-    .then((buffer) => {
-      bufferCache.set(url, buffer);
-      return buffer;
-    })
-    .catch(() => null)
-    .finally(() => {
-      bufferPromises.delete(url);
-    });
-  bufferPromises.set(url, request);
-  return request;
+function silence(channel: Channel) {
+  const voice = playing.get(channel);
+  if (!voice || !context) return;
+  playing.delete(channel);
+  try {
+    const now = context.currentTime;
+    voice.gain.gain.cancelScheduledValues(now);
+    voice.gain.gain.setTargetAtTime(0, now, .002);
+    voice.source.stop(now + .012);
+  } catch { voice.source.disconnect(); }
 }
 
-function sample(url: string, volume: number, fallback: () => void, playbackRate = 1): void {
-  const ctx = getContext();
-  if (!ctx) {
-    fallback();
-    return;
-  }
+export function stopSounds() {
+  pending = undefined;
+  for (const channel of playing.keys()) silence(channel);
+  lastError = -Infinity;
+}
 
-  void ensureRunning(ctx).then(async (ready) => {
-    if (!ready) {
-      fallback();
+function play(cue: Cue, channel: Channel = "event") {
+  if (!settings?.sound || !settings.volume || document.hidden) return;
+  try {
+    unlockAudio();
+    const ctx = context;
+    if (!ctx) return;
+    if (ctx.state !== "running") {
+      pending = { cue, channel, time: performance.now() };
       return;
     }
-    const buffer = await loadBuffer(ctx, url);
+    pending = undefined;
+    if (cue === "error") {
+      if (ctx.currentTime - lastError < .1) return;
+      lastError = ctx.currentTime;
+    }
+    // 结算和解锁独占输出，快速点按只替换上一击，保留独立倒计时。
+    if (channel === "event" && cue !== "observe" && cue !== "seek") stopSounds();
+    else silence(channel);
+    let buffer = buffers.get(cue);
     if (!buffer) {
-      fallback();
-      return;
+      const pcm = synthesize(settings.soundTheme, cue);
+      buffer = ctx.createBuffer(1, pcm.length, SAMPLE_RATE);
+      buffer.getChannelData(0).set(pcm);
+      buffers.set(cue, buffer);
     }
-    try {
-      const source = ctx.createBufferSource();
-      const gain = ctx.createGain();
-      source.buffer = buffer;
-      source.playbackRate.value = playbackRate;
-      gain.gain.value = volume;
-      source.connect(gain).connect(ctx.destination);
-      source.addEventListener(
-        "ended",
-        () => {
-          source.disconnect();
-          gain.disconnect();
-        },
-        { once: true }
-      );
-      source.start();
-    } catch {
-      fallback();
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    source.buffer = buffer;
+    gain.gain.value = settings.volume / 100;
+    source.connect(gain).connect(ctx.destination);
+    source.onended = () => {
+      if (playing.get(channel)?.source === source) playing.delete(channel);
+      source.disconnect();
+      gain.disconnect();
+    };
+    source.start();
+    playing.set(channel, { source, gain });
+  } catch { /* 音频失败不能影响点按、结算或存档。 */ }
+}
+
+export function playTap(streak: number) {
+  play(settings?.comboSound && streak > 0 && streak % 5 === 0 ? "combo" : "tap", "hit");
+}
+export const playError = () => play("error", "hit");
+export const playStart = () => play("start");
+export const playFail = () => play("fail");
+export const playComplete = (record: boolean) => play(record ? "record" : "complete");
+export const playUnlock = () => play("unlock");
+export const playPhase = (phase: "observe" | "seek") => play(phase);
+export const previewSound = () => play(settings?.comboSound ? "combo" : "tap");
+export const previewSequence = () => play("preview");
+
+// 仅对整局限时提示，追踪玩法里的观察 / 选牌切换另有提示音。
+export function createCountdown() {
+  let previous = 0;
+  return (remainingMs: number | null) => {
+    const second = remainingMs === null ? 0 : Math.ceil(remainingMs / 1000);
+    if (second === previous) return;
+    previous = second;
+    if (settings?.countdownSound && second >= 1 && second <= 3) {
+      play(second === 3 ? "tick3" : second === 2 ? "tick2" : "tick1", "timer");
     }
-  });
-}
-
-function preloadSamples(): void {
-  const ctx = getContext();
-  if (!ctx) return;
-  for (const url of [startUrl, correctUrl, wrongUrl, completeUrl, failUrl, unlockUrl]) {
-    void loadBuffer(ctx, url);
-  }
-}
-
-export function preloadAudio(): void {
-  preloadSamples();
-}
-
-/** 必须直接从用户手势调用，提前解除 WebView 的自动播放限制。 */
-export function unlockAudio(): void {
-  const ctx = getContext();
-  if (ctx) {
-    void ensureRunning(ctx);
-    preloadSamples();
-  }
-}
-
-export function playTap(): void {
-  sample(correctUrl, 0.5, () => tone(620, 90, "triangle", 0.1));
-}
-
-export function playError(): void {
-  sample(wrongUrl, 0.5, () => tone(180, 160, "triangle", 0.1));
-}
-
-export function playComplete(): void {
-  sample(completeUrl, 0.52, () => {
-    tone(523, 140, "sine", 0.1);
-    window.setTimeout(() => tone(659, 140, "sine", 0.1), 120);
-    window.setTimeout(() => tone(784, 220, "sine", 0.12), 240);
-  });
-}
-
-export function playFail(): void {
-  sample(failUrl, 0.48, () => {
-    tone(330, 180, "triangle", 0.1);
-    window.setTimeout(() => tone(233, 260, "triangle", 0.1), 160);
-  });
-}
-
-/** 新布局解锁弹窗音 */
-export function playUnlock(): void {
-  sample(unlockUrl, 0.5, () => {
-    tone(523, 140, "sine", 0.1);
-    window.setTimeout(() => tone(784, 200, "sine", 0.1), 120);
-  });
-}
-
-export function playStart(): void {
-  sample(startUrl, 0.5, () => {
-    tone(392, 140, "sine", 0.08);
-    window.setTimeout(() => tone(523, 180, "sine", 0.08), 120);
-  });
-}
-
-/** 限时最后几秒的滴答提示音 */
-export function playTick(): void {
-  tone(1046.5, 70, "sine", 0.07);
+  };
 }
