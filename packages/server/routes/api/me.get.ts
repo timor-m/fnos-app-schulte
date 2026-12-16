@@ -30,6 +30,9 @@ export default defineEventHandler((event) => {
   const recent = recentPlays(db, identity.uid, RECENT_PLAYS_PAGE_SIZE);
   const customCompleted = db.prepare("SELECT COUNT(*) AS count FROM custom_bests WHERE uid = ?").get(identity.uid) as { count: number };
   const trackingCompleted = db.prepare("SELECT COUNT(*) AS count FROM tracking_bests WHERE uid = ?").get(identity.uid) as { count: number };
+  const recentClassic = recent.plays.find((play) => !play.customId)?.level ?? null;
+  const customRecords = db.prepare("SELECT custom_id AS id, best_ms AS bestMs, plays FROM custom_bests WHERE uid = ? ORDER BY updated_at DESC").all(identity.uid);
+  const trackingRecords = db.prepare("SELECT level, best_ms AS bestMs, plays FROM tracking_bests WHERE uid = ? ORDER BY level ASC").all(identity.uid);
 
   return ok({
     user: identity,

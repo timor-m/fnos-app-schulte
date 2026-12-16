@@ -12,5 +12,7 @@ export default defineEventHandler((event) => {
     setResponseStatus(event, 404);
     return fail("自定义关卡不存在");
   }
-  return ok({ id: row.id, name: row.name, config: JSON.parse(row.config) });
+  const config = JSON.parse(row.config);
+  delete config.name;
+  return ok({ id: row.id, name: "", config });
 });

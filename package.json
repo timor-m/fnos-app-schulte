@@ -22,6 +22,7 @@
     "test:storage": "jiti scripts/test-storage.ts",
     "test:format": "jiti scripts/test-format.ts",
     "test:feedback": "NODE_NO_WARNINGS=1 jiti scripts/test-feedback.ts",
+    "test:smoke": "node scripts/smoke-installed.mjs",
     "test": "npm run test:levels && npm run test:custom && npm run test:format && npm run test:storage && npm run test:db && npm run test:scores && npm run test:feedback",
     "start": "node scripts/start.mjs",
     "download:fnpack": "node scripts/download-fnpack.mjs",
