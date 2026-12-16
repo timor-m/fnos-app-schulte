@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+
+// CI 的 Node 会对 node:sqlite 输出实验警告，测试断言启动日志为空，先抑制。
+process.env.NODE_NO_WARNINGS = "1";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
