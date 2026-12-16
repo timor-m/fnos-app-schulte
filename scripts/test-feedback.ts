@@ -9,6 +9,7 @@ import sessionRoute from "../packages/server/routes/api/session.get";
 import { login, changePassword } from "../packages/server/services/auth";
 import csrf from "../packages/server/middleware/02-csrf";
 import { getDb } from "../packages/server/services/db";
+import feedbackStartup from "../packages/server/plugins/feedback-startup";
 
 const dir = mkdtempSync(join(tmpdir(), "schulte-feedback-test-"));
 process.env.STORAGE_DIR = dir;
@@ -24,6 +25,22 @@ globalThis.fetch = async (input, init) => {
   upstream.push({ url: String(input), headers: new Headers(init?.headers), body: init?.body });
   return answer();
 };
+
+const savedWarn = console.warn;
+const savedError = console.error;
+const startupLogs: unknown[][] = [];
+console.warn = (...args) => { startupLogs.push(args); };
+console.error = (...args) => { startupLogs.push(args); };
+answer = () => Response.json({ success: false }, { status: 500 });
+feedbackStartup();
+for (let i = 0; i < 50 && upstream.length === 0; i++) await new Promise(resolve => setTimeout(resolve, 10));
+await new Promise(resolve => setTimeout(resolve, 0));
+console.warn = savedWarn;
+console.error = savedError;
+answer = () => Response.json({ success: true, data: { items: [], total: 0 } });
+assert.equal(upstream.length, 1);
+assert.equal(upstream[0].url, "https://gateway.lby.link/apps/v1/feedbacks?page=1&pageSize=1");
+assert.deepEqual(startupLogs, []);
 
 async function call(path: string, body?: object | FormData, extraHeaders: Record<string, string> = {}) {
   const headers: Record<string, string> = { ...extraHeaders };
