@@ -32,7 +32,11 @@ globalThis.fetch = async (input, init) => {
 const savedWarn = console.warn;
 const savedError = console.error;
 const startupLogs: unknown[][] = [];
-console.warn = (...args) => { startupLogs.push(args); };
+console.warn = (...args) => {
+  // node:sqlite 的实验警告不属于启动日志，过滤掉。
+  if (String(args[0]).includes("ExperimentalWarning: SQLite")) return;
+  startupLogs.push(args);
+};
 console.error = (...args) => { startupLogs.push(args); };
 answer = () => Response.json({ success: false }, { status: 500 });
 feedbackStartup();
