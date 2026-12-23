@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>舒尔特训练 · 1.1.1 商店海报</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#f5f7f1;color:#163e31;font:16px/1.55 "PingFang SC","Microsoft YaHei",sans-serif;padding:36px clamp(18px,4vw,68px) 56px;max-width:1500px}button,a{color:inherit;cursor:pointer;font:inherit}h1{font:bold clamp(26px,3.5vw,42px) "Songti SC",serif;margin:8px 0}header,nav,.toolbar,figure>div,.downloads{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,.toolbar,figure>div{justify-content:space-between}header{padding-bottom:24px;border-bottom:1px solid #d4e2d6}.downloads a,nav button{padding:10px 16px;border-radius:10px;background:#e5efe5;border:0;font-size:14px;text-decoration:none}.downloads a:first-child,button[aria-pressed=true]{background:#206747;color:white}.toolbar{margin-top:24px}small,footer{color:#587066;font-size:14px}section{display:grid;gap:28px;grid-template-columns:repeat(2,minmax(0,1fr))}body.mobile section{grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px}h2{margin:32px 0 14px;font-size:18px}figure{margin:0;min-width:0}figure a.art{display:block;box-shadow:0 5px 18px #17362b13;border:1px solid #d9e4d9;border-radius:10px;overflow:hidden}figure a:hover{outline:2px solid #29875f}img{width:100%;display:block}figure>div{font-size:14px;margin-top:8px}figure>div a{color:#286149;font-size:13px}footer{margin-top:40px;border-top:1px solid #d4e2d6;padding-top:22px}dialog{padding:0;border:none;background:none;max-width:96vw;max-height:97vh;overflow:visible}dialog::backdrop{background:#081d17ed}dialog img{max-height:85vh;max-width:95vw;width:auto;margin:auto;object-fit:contain}dialog div{display:flex;justify-content:center;align-items:center;gap:12px;color:white;margin-top:8px}dialog button{border:1px solid #ffffff55;background:#ffffff11;border-radius:8px;padding:5px 10px;color:white}@media(max-width:720px){section{grid-template-columns:1fr}body.mobile section{grid-template-columns:repeat(2,minmax(0,1fr))}figure>div{gap:4px}dialog div{gap:6px;font-size:13px}}
+</style>
+<header><div><small>舒尔特训练　/　1.1.1</small><h1>应用商店海报</h1></div><div class="downloads">
+<a href="schulte-1.1.1-main.zip" download>下载主图 · 15 张</a><a href="schulte-1.1.1-extras.zip" download>下载备选 · 9 张</a></div></header>
+<div class="toolbar"><nav aria-label="设备"><button data-format="pc">电脑</button><button data-format="mobile">手机</button><button data-format="tablet">平板</button></nav><small id="size"></small></div>
+<h2>推荐顺序</h2><section id="main"></section>
+<h2>备选海报</h2><section id="extras"></section>
+<footer>画面来自舒尔特训练 1.1.1，全部使用虚构的家庭成员与训练成绩。点击海报可放大，使用左右方向键切换。</footer>
+<dialog><img alt=""><div><button id="prev">上一张</button><span></span><button id="next">下一张</button><button id="close">关闭</button></div></dialog>
+<script>
+const $=s=>document.querySelector(s)
+const names=['经典训练','追踪挑战','自定义关卡','家庭排行榜','个人评价','数字方格','关卡分享','音效设置']
+const slugs=['home','track','heart','rank','profile','classic','library','sound']
+const sizes={pc:'1920 × 1080',mobile:'750 × 1624',tablet:'1600 × 1200'}
+let index=0
+function show(i){
+ index=(i+8)%8
+ const src=document.querySelectorAll('figure img')[index]
+ $('dialog img').src=src.src
+ $('dialog img').alt=src.alt
+ $('dialog span').textContent=src.alt
+ if(!$('dialog').open)$('dialog').showModal()
+}
+function select(device){
+ document.body.className=device
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.format===device))
+ $('#size').textContent=sizes[device]+' 像素　/　PNG'
+ $('#main').replaceChildren()
+ $('#extras').replaceChildren()
+ slugs.forEach((slug,i)=>{
+  const img=(i<5?'':'extras/')+device+'/0'+(i+1)+'-'+slug+'.png'
+  const title='0'+(i+1)+'　'+names[i]
+  const node=document.createElement('figure')
+  node.innerHTML='<a class="art" href="'+img+'"><img src="'+img+'" alt="'+title+'"></a><div>'+title+'<a href="'+img+'" download>下载</a></div>'
+  node.querySelector('.art').onclick=e=>{e.preventDefault();show(i)}
+  $(i<5?'#main':'#extras').append(node)
+ })
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>select(b.dataset.format))
+$('#close').onclick=()=>$('dialog').close()
+$('#prev').onclick=()=>show(index-1)
+$('#next').onclick=()=>show(index+1)
+document.onkeydown=e=>{if($('dialog').open&&['ArrowLeft','ArrowRight'].includes(e.key))show(index+(e.key==='ArrowLeft'?-1:1))}
+select(innerWidth<600?'mobile':'pc')
+</script>
+</html>

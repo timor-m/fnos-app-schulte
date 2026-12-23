@@ -1,6 +1,7 @@
 import { createApp } from "vue";
 import App from "./App.vue";
 import { dialogFocus } from "./components/dialog-focus";
+import { hasAndroidFnosTitlebar } from "./host-layout";
 import "./styles.css";
 
 function isEmbeddedWebView(): boolean {
@@ -19,6 +20,10 @@ function isEmbeddedWebView(): boolean {
 
 if (isEmbeddedWebView()) {
   document.documentElement.classList.add("embedded-webview");
+}
+
+if (hasAndroidFnosTitlebar(navigator.userAgent)) {
+  document.documentElement.dataset.fnosNativeTopbar = "true";
 }
 
 createApp(App).directive("dialog-focus", dialogFocus).mount("#app");

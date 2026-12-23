@@ -1,11 +1,35 @@
 # 舒尔特训练
 
-基于 fnOS App Template（Vue 3 + Nitro）的舒尔特注意力训练游戏，支持两种互不干扰的运行方式：
+在家里的飞牛 NAS 或 Docker 上练习注意力。你可以从九宫格开始，按顺序找出数字，也可以追踪移动的目标，或画一条路径给家人出题。
 
-- fnOS `.fpk`：复用飞牛统一网关账号和 Unix Socket。
-- Docker：使用独立本地账号、Cookie 会话和持久化 SQLite。
+[查看更新日志](CHANGELOG.md) · [电脑、手机和平板海报](docs/SCREENSHOTS.md) · [飞牛安装包](https://github.com/timor-m/fnos-app-schulte/releases/latest) · [Docker 部署](docs/DOCKER_DEPLOYMENT.md)
 
-两种模式共享游戏功能和界面，但不共享登录会话、账号数据库或授权逻辑。
+[![手机端的经典训练、追踪挑战、手绘关卡、家庭排行榜和个人评价](snapshots/overview.jpg)](docs/SCREENSHOTS.md)
+
+## 三种玩法
+
+| 玩法 | 怎么玩 |
+| --- | --- |
+| [经典训练](snapshots/pc/01-home.png) | 从九宫格逐步挑战 600 关，涵盖 13 种布局。第 101 关起限时，第 200 关起加入字母干扰，第 501 关起未完成的数字会定时重排。 |
+| [追踪挑战](snapshots/pc/02-track.png) | 观察移动的数字，记住它们的位置，翻面后按顺序点选。共 500 关，第 401 关起增加整局倒计时。 |
+| [自定义关卡](snapshots/pc/03-heart.png) | 选择内置布局或手绘路径，设置数字数量、干扰项、限时和重排间隔。关卡可以直接分享给家人，也可以保存到本机关卡库再编辑。 |
+
+| 追踪挑战 · 从观察到选牌 | 自定义关卡 · 从手绘到棋盘 |
+| --- | --- |
+| [![追踪挑战的观察和选牌阶段](snapshots/pc/02-track.png)](snapshots/pc/02-track.png) | [![手绘爱心路径和生成的数字棋盘](snapshots/pc/03-heart.png)](snapshots/pc/03-heart.png) |
+
+海报中的家庭成员、排名和训练成绩均为演示数据。点击图片可查看大图。
+
+## 成绩与设置
+
+- [家庭排行榜](snapshots/tablet/04-rank.png)的总榜统计经典训练成绩，自定义关卡和追踪挑战各有分榜。[个人评价](snapshots/tablet/05-profile.png)汇总三种玩法的积分，显示当前称号和升级进度。
+- 训练记录按账号保存。点击「继续训练」可接着上次的进度练习，离线完成的有效成绩会在联网后自动补传。
+- 在[音效设置](snapshots/extras/mobile/08-sound.png)中可试听清脆、木质、极简三种音色，调节音量，单独开关连击和音与最后 3 秒提示。
+- 在「我的 → 反馈与进度」可提交问题、上传截图或 PDF、查看回复和验证修复。反馈对当前应用实例的用户可见。服务启动时会请求一条反馈记录以登记安装，失败不影响启动。
+
+## 选择部署方式
+
+飞牛安装包使用飞牛账号登录。Docker 使用独立的本地账号和 SQLite 数据库，管理员可在「设置 → 账号管理」中新增、重置或删除普通账号。两种部署方式的玩法相同，账号和登录状态相互独立。
 
 ## Docker 快速开始
 
@@ -22,7 +46,7 @@ docker compose ps
 指定主机目录：
 
 ```dotenv
-SCHULTE_VERSION=1.0.10
+SCHULTE_VERSION=latest
 SCHULTE_PORT=3333
 DATA_HOST_PATH=/mnt/nas/schulte-data
 ```
@@ -31,24 +55,9 @@ DATA_HOST_PATH=/mnt/nas/schulte-data
 
 账号管理、忘记密码、备份、升级和回滚见 [Docker 部署文档](docs/DOCKER_DEPLOYMENT.md)。
 
-## 功能概览
-
-- 1-500 关渐进训练，包含方格、蜂巢、圆盘、波浪、扇形、椭圆轨道等 13 种布局。
-- 第 101 关开始限时，首次进入时可在同一棋盘先找 1 到 5，热身不计成绩。限时内通关获得一星，用时不超过时限的 85% 得二星、60% 得三星。
-- 第 200 关起加入字母干扰。支持重新排版和分享同一棋盘，「继续训练」会从最近一次通关处接着练。
-- 实时计时、失误提示、音效、触觉反馈、通关动画和本机离线记录。
-- 家庭总榜、单关榜、个人训练档案和最近成绩。本机训练记录按账号保存，断网完成的有效对局会在联网后自动补传。
-- 在「我的 → 反馈与进度」可提交问题、上传截图或 PDF、查看维护者回复并验证修复结果。反馈对当前应用安装的用户可见。服务启动时也会拉取一次最小分页反馈列表以登记安装，失败完全静默且不阻断启动。
-- Docker 本地账号支持管理员新增、重置和删除普通账号，入口位于 `设置 → 账号管理`。
-- fnOS 与 Docker 保持相同游戏 UI，仅认证方式不同。
-
-## 界面截图
-
-| 首页关卡 | 开始遮罩 | 方格对局 | 通关结算 |
-| --- | --- | --- | --- |
-| <img src="snapshots/home.png" width="200" alt="首页关卡列表" /> | <img src="snapshots/ready.png" width="200" alt="开始遮罩" /> | <img src="snapshots/game-grid.png" width="200" alt="方格对局" /> | <img src="snapshots/win.png" width="200" alt="通关结算" /> |
-
 ## fnOS 安装与测试
+
+从 [GitHub Releases](https://github.com/timor-m/fnos-app-schulte/releases/latest) 下载签名的 `.fpk` 文件，在飞牛应用中心选择「手动安装」。开发时可用以下命令构建免签测试包。
 
 ```bash
 npm ci
@@ -67,7 +76,7 @@ fnOS 版本由网关提供登录态，不启用 Docker 本地账号页面。发�
 
 ## 本地开发
 
-环境要求：Node.js 22、npm；打包需要 `fnpack 1.2.3`。
+环境要求：Node.js 22、npm；打包需要 `fnpack 1.3.3`。
 
 ```bash
 npm ci
@@ -79,10 +88,10 @@ npm run dev
 ## 构建与验证
 
 ```bash
-npm run build
-npm run pack:app
-npm run pack:fpk:dev
 npm test
+npm run test:packaging
+npm run pack:fpk:dev
+npm run test:smoke
 GATEWAY_PREFIX=/ npm run build:web
 docker compose config
 git diff --check
@@ -98,6 +107,8 @@ packages/server/          Nitro API、认证与数据服务
 packages/assets/          fnOS 图标资源
 scripts/                  开发、构建、打包和校验脚本
 docs/                     部署、开发和设计文档
+snapshots/                电脑、手机和平板预览图
+store-posters/            商店海报、生成脚本、压缩包和历史存档
 dist/                     FPK 发布产物
 ```
 
@@ -110,14 +121,6 @@ dist/                     FPK 发布产物
 
 使用问题、功能建议和玩法反馈可以在 QQ 群讨论：1016244594。
 
-<img src="snapshots/qq.jpg" alt="FN舒尔特训练 QQ 交流群二维码" width="260">
+<img src="packages/ui/src/assets/qq-group-qr.jpg" alt="FN舒尔特训练 QQ 交流群二维码" width="260">
 
 本地免签与 GitHub Actions 正式签名的命令、产物命名及 Secrets 配置见 [FPK 签名说明](docs/FPK_SIGNING.md)。
-
-## 应用预览
-
-统一使用应用商店上架海报，电脑、手机、平板各 5 张。
-
-![应用海报](store-posters/platform-v3/pc/03-layout.png)
-
-[查看全部三端海报](docs/SCREENSHOTS.md)

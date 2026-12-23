@@ -1,0 +1,613 @@
+{
+  "app": "舒尔特训练",
+  "package": "fnos-app-schulte",
+  "version": "1.1.1",
+  "date": "2026-12-12",
+  "commit": "32fdecf",
+  "demo": {
+    "completed": 268,
+    "totalPlays": 504,
+    "totalBestMs": 7638223,
+    "avgBestMs": 28501,
+    "weekPlays": 66,
+    "customCompleted": 5,
+    "trackingCompleted": 120,
+    "stars": 709,
+    "evaluation": {
+      "score": 6322,
+      "title": "大师",
+      "currentMin": 4000,
+      "nextTitle": "传奇",
+      "nextScore": 7000,
+      "ratio": 0.774
+    },
+    "players": 6
+  },
+  "logoSha256": "5d01513e29821ca5b72000084cad7040299932978795dc88a69620bd22e0f636",
+  "assets": [
+    {
+      "file": "pc/01-home.png",
+      "format": "pc",
+      "number": "01",
+      "label": "经典训练",
+      "headline": [
+        "六百关卡",
+        "循序挑战"
+      ],
+      "description": "从九宫格出发，解锁 13 种布局",
+      "selected": true,
+      "pixels": [
+        1920,
+        1080
+      ],
+      "bytes": 528520,
+      "sha256": "aca2c896c994b8db93cc0a74c52a8b4789cf7fda0145b7a1735dd9bb6f80c6b0",
+      "sources": [
+        {
+          "name": "home",
+          "sha256": "107a21e59437e904d8d7f5d4a518d13f4471f84acddedf1707fd9c29c09f560f"
+        }
+      ]
+    },
+    {
+      "file": "pc/02-track.png",
+      "format": "pc",
+      "number": "02",
+      "label": "追踪挑战",
+      "headline": [
+        "追踪数字",
+        "翻面找回"
+      ],
+      "description": "500 关追踪挑战，先记位置，再按顺序点选",
+      "selected": true,
+      "pixels": [
+        1920,
+        1080
+      ],
+      "bytes": 545584,
+      "sha256": "48bbd6d0d4a61ffeacb2493d7e8038cd9da300d78c11d33f883f89678d5e14e0",
+      "sources": [
+        {
+          "name": "observe-board",
+          "sha256": "8d75377d2cf1a11a60bbe4dcbd72925b2d33e12fe4f9df39b38e081dcf3af682"
+        },
+        {
+          "name": "seek-board",
+          "sha256": "012b389d88706114b6730923aee41c5d9bce68e8c922e7f1f4f7f8b73fcb13d6"
+        }
+      ]
+    },
+    {
+      "file": "pc/03-heart.png",
+      "format": "pc",
+      "number": "03",
+      "label": "自定义关卡",
+      "headline": [
+        "画一颗心",
+        "出一道题"
+      ],
+      "description": "沿手绘路径排布数字，分享给家人挑战",
+      "selected": true,
+      "pixels": [
+        1920,
+        1080
+      ],
+      "bytes": 541023,
+      "sha256": "d4c9193a1d2cc32395753ea9ab7b1bf5f247f1574d6fce0506ee52fe4318dbf5",
+      "sources": [
+        {
+          "name": "heart",
+          "sha256": "d1dba04e27980cd9bdf18c3588b572572a905f750b602c84d146a8831425447e"
+        }
+      ]
+    },
+    {
+      "file": "pc/04-rank.png",
+      "format": "pc",
+      "number": "04",
+      "label": "家庭排行榜",
+      "headline": [
+        "全家上榜",
+        "各显身手"
+      ],
+      "description": "看经典总榜，也能逐关比成绩",
+      "selected": true,
+      "pixels": [
+        1920,
+        1080
+      ],
+      "bytes": 509738,
+      "sha256": "62adb89af117e33ec5fb18e1739f75759bb7c194e4d3d384395d478a060e82dd",
+      "sources": [
+        {
+          "name": "rank",
+          "sha256": "fe1bffaf0de83df96e99905fcc6e4291bb41e6b38f00591e7a824b42485a09c3"
+        }
+      ]
+    },
+    {
+      "file": "pc/05-profile.png",
+      "format": "pc",
+      "number": "05",
+      "label": "个人评价",
+      "headline": [
+        "每次练习",
+        "都有记录"
+      ],
+      "description": "三种玩法累计积分，查看称号和段位进度",
+      "selected": true,
+      "pixels": [
+        1920,
+        1080
+      ],
+      "bytes": 500311,
+      "sha256": "9c466ea5f3b9ed95aeadfb152019244c9f9070475c81cde49bdf269aa0dc323e",
+      "sources": [
+        {
+          "name": "profile",
+          "sha256": "382610b7a5c89f6df4800d49d4b2beef9c48ca01408df7edb814a1c7cc6e0aa9"
+        }
+      ]
+    },
+    {
+      "file": "extras/pc/06-classic.png",
+      "format": "pc",
+      "number": "06",
+      "label": "数字方格",
+      "headline": [
+        "从一开始",
+        "按序点选"
+      ],
+      "description": "按数字从小到大点选，实时查看用时与失误",
+      "selected": false,
+      "pixels": [
+        1920,
+        1080
+      ],
+      "bytes": 434891,
+      "sha256": "5ce6031eb34e18cbe206fce44795288daee6498169a8281513dadd41936b1a36",
+      "sources": [
+        {
+          "name": "classic",
+          "sha256": "5e30a9d0488065f67b41cd54e3fa0f47612f73908101976f537a4d26c2e5609b"
+        }
+      ]
+    },
+    {
+      "file": "extras/pc/07-library.png",
+      "format": "pc",
+      "number": "07",
+      "label": "关卡分享",
+      "headline": [
+        "家人出题",
+        "随时接招"
+      ],
+      "description": "点开就能挑战，保存后还可以编辑",
+      "selected": false,
+      "pixels": [
+        1920,
+        1080
+      ],
+      "bytes": 541169,
+      "sha256": "80d8e381846ea17eceab1c1c24379e20519cc6784e89cd1b570c6ddb3ad01b96",
+      "sources": [
+        {
+          "name": "library",
+          "sha256": "747aded074663b02c78ad04d0fa9ebc663cb008b0b9eccb1e4633dfe39e6c77b"
+        }
+      ]
+    },
+    {
+      "file": "extras/pc/08-sound.png",
+      "format": "pc",
+      "number": "08",
+      "label": "音效设置",
+      "headline": [
+        "三种音色",
+        "随心切换"
+      ],
+      "description": "试听清脆、木质和极简，调节提示音量",
+      "selected": false,
+      "pixels": [
+        1920,
+        1080
+      ],
+      "bytes": 532353,
+      "sha256": "9bf24e187553019d0acbfac72b4d2ae2771dc9889254c24980ee6b074c26fbcd",
+      "sources": [
+        {
+          "name": "sound",
+          "sha256": "4251a2f9c09e4434d5eb9cdbaaa9387ad896020b6c9ca13fe38b4a2d985e9d47"
+        }
+      ]
+    },
+    {
+      "file": "mobile/01-home.png",
+      "format": "mobile",
+      "number": "01",
+      "label": "经典训练",
+      "headline": [
+        "六百关卡",
+        "循序挑战"
+      ],
+      "description": "从九宫格出发，解锁 13 种布局",
+      "selected": true,
+      "pixels": [
+        750,
+        1624
+      ],
+      "bytes": 397344,
+      "sha256": "de28e5431df31442d6d8d157b385d992d2baf8926ca21d395e90d9a4f287a97b",
+      "sources": [
+        {
+          "name": "home",
+          "sha256": "3395c3715da094bf5e0e05c67359749957e3f35f9c62f7616dd7ef1034e6ec0b"
+        }
+      ]
+    },
+    {
+      "file": "mobile/02-track.png",
+      "format": "mobile",
+      "number": "02",
+      "label": "追踪挑战",
+      "headline": [
+        "追踪数字",
+        "翻面找回"
+      ],
+      "description": "500 关追踪挑战，先记位置，再按顺序点选",
+      "selected": true,
+      "pixels": [
+        750,
+        1624
+      ],
+      "bytes": 338557,
+      "sha256": "3be64a70f8565bc18da32d066a6e08288d9498dc80c0d8b4185b6bbeb645b4d4",
+      "sources": [
+        {
+          "name": "track",
+          "sha256": "dcd533780f99f64f21fbc1e16b99b7691d2a88270438fb2d299ac4d418bd57df"
+        }
+      ]
+    },
+    {
+      "file": "mobile/03-heart.png",
+      "format": "mobile",
+      "number": "03",
+      "label": "自定义关卡",
+      "headline": [
+        "画一颗心",
+        "出一道题"
+      ],
+      "description": "沿手绘路径排布数字，分享给家人挑战",
+      "selected": true,
+      "pixels": [
+        750,
+        1624
+      ],
+      "bytes": 400526,
+      "sha256": "024abcbfc3aad5a500918d31adeefe3663e8d5c928ac566c5313a25016d3b857",
+      "sources": [
+        {
+          "name": "heart",
+          "sha256": "0d5668f32a357eff5d33c51ba556058bc8ed6406d7c2ab6aeb112b7f6d1e40cc"
+        }
+      ]
+    },
+    {
+      "file": "mobile/04-rank.png",
+      "format": "mobile",
+      "number": "04",
+      "label": "家庭排行榜",
+      "headline": [
+        "全家上榜",
+        "各显身手"
+      ],
+      "description": "看经典总榜，也能逐关比成绩",
+      "selected": true,
+      "pixels": [
+        750,
+        1624
+      ],
+      "bytes": 390215,
+      "sha256": "e752bfc86ef4bc8b1ed3e17e41b56758dbdc95cb2a45e68ec32970c4eb854876",
+      "sources": [
+        {
+          "name": "rank",
+          "sha256": "3b57016dd76f86bfab339fe048c94d8f7249941c4d96ddb4b81c8e98bf1f8271"
+        }
+      ]
+    },
+    {
+      "file": "mobile/05-profile.png",
+      "format": "mobile",
+      "number": "05",
+      "label": "个人评价",
+      "headline": [
+        "每次练习",
+        "都有记录"
+      ],
+      "description": "三种玩法累计积分，查看称号和段位进度",
+      "selected": true,
+      "pixels": [
+        750,
+        1624
+      ],
+      "bytes": 423859,
+      "sha256": "8a47b814ae090e96691175f6056c1b4b9b7284cb45f24bbd6d09e31ff03b8b85",
+      "sources": [
+        {
+          "name": "profile",
+          "sha256": "dcff31542dd536fd14c133511076ec80b401162fcbd0480f4726021ae63d24bf"
+        }
+      ]
+    },
+    {
+      "file": "extras/mobile/06-classic.png",
+      "format": "mobile",
+      "number": "06",
+      "label": "数字方格",
+      "headline": [
+        "从一开始",
+        "按序点选"
+      ],
+      "description": "按数字从小到大点选，实时查看用时与失误",
+      "selected": false,
+      "pixels": [
+        750,
+        1624
+      ],
+      "bytes": 339423,
+      "sha256": "c87b3736c87a6110c1a6c4f6c7e4304855acf2113bff9fa74b3f39e4946ce4ce",
+      "sources": [
+        {
+          "name": "classic",
+          "sha256": "2c98ca4d558d8bbca705b78933e734180895f5f5ba89ab8079f6bf06c20e84ff"
+        }
+      ]
+    },
+    {
+      "file": "extras/mobile/07-library.png",
+      "format": "mobile",
+      "number": "07",
+      "label": "关卡分享",
+      "headline": [
+        "家人出题",
+        "随时接招"
+      ],
+      "description": "点开就能挑战，保存后还可以编辑",
+      "selected": false,
+      "pixels": [
+        750,
+        1624
+      ],
+      "bytes": 459567,
+      "sha256": "7afe39c3aa58bd51b49dda9b3aa2d463786bc79e2755032d3e47a52909297648",
+      "sources": [
+        {
+          "name": "library",
+          "sha256": "31fe8c48ed5b91d95a1e44fd6a758bdf53a34aa8ece47b89d2864f842ee725e9"
+        }
+      ]
+    },
+    {
+      "file": "extras/mobile/08-sound.png",
+      "format": "mobile",
+      "number": "08",
+      "label": "音效设置",
+      "headline": [
+        "三种音色",
+        "随心切换"
+      ],
+      "description": "试听清脆、木质和极简，调节提示音量",
+      "selected": false,
+      "pixels": [
+        750,
+        1624
+      ],
+      "bytes": 355533,
+      "sha256": "1398a252f8432e12433a4420eae9b205e7182fb69ac0359af8a25533118e846d",
+      "sources": [
+        {
+          "name": "sound",
+          "sha256": "8dfd9bf85935cb4dada737e93dc10cc8fd8e7a773a50aca8138d4cd0aeb68512"
+        }
+      ]
+    },
+    {
+      "file": "tablet/01-home.png",
+      "format": "tablet",
+      "number": "01",
+      "label": "经典训练",
+      "headline": [
+        "六百关卡",
+        "循序挑战"
+      ],
+      "description": "从九宫格出发，解锁 13 种布局",
+      "selected": true,
+      "pixels": [
+        1600,
+        1200
+      ],
+      "bytes": 490606,
+      "sha256": "ad5393b41c2700ddd0fd9ce2d9056ea613c9dfff78a6a2564d3b7087d1fd0d5a",
+      "sources": [
+        {
+          "name": "home",
+          "sha256": "e93b0da02207f767d40a2e9aefd3ae42dee139154eebd6e8157480d189322cfe"
+        }
+      ]
+    },
+    {
+      "file": "tablet/02-track.png",
+      "format": "tablet",
+      "number": "02",
+      "label": "追踪挑战",
+      "headline": [
+        "追踪数字",
+        "翻面找回"
+      ],
+      "description": "500 关追踪挑战，先记位置，再按顺序点选",
+      "selected": true,
+      "pixels": [
+        1600,
+        1200
+      ],
+      "bytes": 528579,
+      "sha256": "93317cc22d92dfc76e3fb01e00d45da398006d17d822b4af4d4914e955b079d9",
+      "sources": [
+        {
+          "name": "observe-board",
+          "sha256": "b108781ca52c9d316770cfdc990b701de0420d98771fa8189a9248c8c994fa51"
+        },
+        {
+          "name": "seek-board",
+          "sha256": "10a1707324ea209e8cc06a1b66fc28c3e56229e2add7fc2a9955ffd08ea8b57f"
+        }
+      ]
+    },
+    {
+      "file": "tablet/03-heart.png",
+      "format": "tablet",
+      "number": "03",
+      "label": "自定义关卡",
+      "headline": [
+        "画一颗心",
+        "出一道题"
+      ],
+      "description": "沿手绘路径排布数字，分享给家人挑战",
+      "selected": true,
+      "pixels": [
+        1600,
+        1200
+      ],
+      "bytes": 474486,
+      "sha256": "93a82c19b8e2575385c8177d9528864242a2c829ebd6d6f988a89c4f3fe0c39e",
+      "sources": [
+        {
+          "name": "heart",
+          "sha256": "5931311457e8b803e1901243b5b730945bf3d57c3937b917c630f33f7709735c"
+        }
+      ]
+    },
+    {
+      "file": "tablet/04-rank.png",
+      "format": "tablet",
+      "number": "04",
+      "label": "家庭排行榜",
+      "headline": [
+        "全家上榜",
+        "各显身手"
+      ],
+      "description": "看经典总榜，也能逐关比成绩",
+      "selected": true,
+      "pixels": [
+        1600,
+        1200
+      ],
+      "bytes": 457661,
+      "sha256": "879431113ce06959fa139c8dd93c0b6271db81471835719192fc5a46bd0c1fa8",
+      "sources": [
+        {
+          "name": "rank",
+          "sha256": "5b9ac6915cceffbd98f0058b28d29337600e5e789e2b8459c92b8e0f308cfd90"
+        }
+      ]
+    },
+    {
+      "file": "tablet/05-profile.png",
+      "format": "tablet",
+      "number": "05",
+      "label": "个人评价",
+      "headline": [
+        "每次练习",
+        "都有记录"
+      ],
+      "description": "三种玩法累计积分，查看称号和段位进度",
+      "selected": true,
+      "pixels": [
+        1600,
+        1200
+      ],
+      "bytes": 440114,
+      "sha256": "87dc1132e8656c767f16b9d6f67f4948a6cf543b20b176ee650b0dd77dbddf45",
+      "sources": [
+        {
+          "name": "profile",
+          "sha256": "d09bb56d9350bde31da4d98d162cea617e8732fe98fad3cee2ee2eb0c1c2a70a"
+        }
+      ]
+    },
+    {
+      "file": "extras/tablet/06-classic.png",
+      "format": "tablet",
+      "number": "06",
+      "label": "数字方格",
+      "headline": [
+        "从一开始",
+        "按序点选"
+      ],
+      "description": "按数字从小到大点选，实时查看用时与失误",
+      "selected": false,
+      "pixels": [
+        1600,
+        1200
+      ],
+      "bytes": 405776,
+      "sha256": "9a3432871411cf2811cbbf39e93a6098b4dfce2efe9f45ba38ce0fc2e836cb22",
+      "sources": [
+        {
+          "name": "classic",
+          "sha256": "d371a076c6285c401b0ffd70af4ae71576a41fe4058e7bdfcacb888603d8ebf5"
+        }
+      ]
+    },
+    {
+      "file": "extras/tablet/07-library.png",
+      "format": "tablet",
+      "number": "07",
+      "label": "关卡分享",
+      "headline": [
+        "家人出题",
+        "随时接招"
+      ],
+      "description": "点开就能挑战，保存后还可以编辑",
+      "selected": false,
+      "pixels": [
+        1600,
+        1200
+      ],
+      "bytes": 498810,
+      "sha256": "d671ca7f2a1bf0826fe8be177939bc40a204584fbc301abd26c8fd1fbe8ccd2d",
+      "sources": [
+        {
+          "name": "library",
+          "sha256": "8d00f2b5d444f8b53ac3fefd34107308000dc35bcada1bcb3cfe9398565c7b5c"
+        }
+      ]
+    },
+    {
+      "file": "extras/tablet/08-sound.png",
+      "format": "tablet",
+      "number": "08",
+      "label": "音效设置",
+      "headline": [
+        "三种音色",
+        "随心切换"
+      ],
+      "description": "试听清脆、木质和极简，调节提示音量",
+      "selected": false,
+      "pixels": [
+        1600,
+        1200
+      ],
+      "bytes": 502992,
+      "sha256": "e2a795aa9e847c542db83c58dcb559c522141cdf6959a7735ea0cacada2680e3",
+      "sources": [
+        {
+          "name": "sound",
+          "sha256": "718f879ac82b765ee221551078344bf2b2db84d98c0bd1dc56e208f7a6585d09"
+        }
+      ]
+    }
+  ]
+}
